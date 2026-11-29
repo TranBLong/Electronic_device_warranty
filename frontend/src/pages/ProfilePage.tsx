@@ -109,7 +109,7 @@ export default function ProfilePage() {
   };
 
   return (
-    <div className="space-y-6 max-w-2xl">
+    <div className="space-y-6 max-w-6xl">
       <div className="rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-purple-600 p-6 text-white shadow-lg">
         <div className="flex items-center gap-4">
           <div className="relative shrink-0">
@@ -168,7 +168,8 @@ export default function ProfilePage() {
         </div>
       )}
 
-      <form onSubmit={onSubmit} className="rounded-2xl border border-indigo-100 bg-white p-6 shadow-sm space-y-4">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <form onSubmit={onSubmit} className="rounded-2xl border border-indigo-100 bg-white p-6 shadow-sm space-y-4">
         <h3 className="font-semibold text-slate-800 flex items-center gap-2">
           <Shield size={18} className="text-indigo-600" /> Thông tin cá nhân
         </h3>
@@ -239,12 +240,12 @@ export default function ProfilePage() {
         <button type="submit" className="btn-primary" disabled={loading}>
           {loading ? 'Đang lưu…' : 'Lưu hồ sơ'}
         </button>
-      </form>
+        </form>
 
-      <form
-        onSubmit={onChangePassword}
-        className="rounded-2xl border border-slate-200 bg-slate-50 p-6 shadow-sm space-y-4"
-      >
+        <form
+          onSubmit={onChangePassword}
+          className="rounded-2xl border border-slate-200 bg-slate-50 p-6 shadow-sm space-y-4"
+        >
         <h3 className="font-semibold text-slate-800 flex items-center gap-2">
           <Lock size={18} className="text-slate-600" /> Đổi mật khẩu
         </h3>
@@ -285,10 +286,11 @@ export default function ProfilePage() {
             />
           </div>
         </div>
-        <button type="submit" className="btn-secondary" disabled={pwdLoading}>
-          {pwdLoading ? 'Đang đổi…' : 'Đổi mật khẩu'}
-        </button>
-      </form>
+          <button type="submit" className="btn-secondary" disabled={pwdLoading}>
+            {pwdLoading ? 'Đang đổi…' : 'Đổi mật khẩu'}
+          </button>
+        </form>
+      </div>
     </div>
   );
 }
