@@ -2,10 +2,11 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { api, getErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import type { User, UserRole } from '../types';
-import { Plus, Pencil, Trash2, Search, Users } from 'lucide-react';
+import { Plus, Pencil, Trash2, Search, Users, Eye } from 'lucide-react';
 import { format } from 'date-fns';
-import { Button, Alert, Modal, Select } from '../components/ui';
+import { Button, Alert, Modal, Select, DetailGrid, DetailItem } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
+import { SortHeader } from '../components/SortHeader';
 
 function mapUser(d: any): User {
   return {
@@ -58,6 +59,9 @@ export default function UsersPage() {
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [detail, setDetail] = useState<User | null>(null);
+  const [sortBy, setSortBy] = useState('fullname');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
 
   const [modal, setModal] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
@@ -75,8 +79,8 @@ export default function UsersPage() {
             pageSize: size,
             keyword: keyword.trim() || undefined,
             role: roleFilter || undefined,
-            sortBy: 'fullname',
-            isDescending: false,
+            sortBy,
+            sortDir,
           },
         });
         const parsed = parsePaged(data, mapUser);
@@ -92,7 +96,7 @@ export default function UsersPage() {
         setLoading(false);
       }
     },
-    [canManage, keyword, roleFilter, page, pageSize]
+    [canManage, keyword, roleFilter, page, pageSize, sortBy, sortDir]
   );
 
   useEffect(() => {
@@ -103,11 +107,17 @@ export default function UsersPage() {
   useEffect(() => {
     load(page, pageSize);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pageSize]);
+  }, [page, pageSize, sortBy, sortDir, roleFilter]);
 
   const searchNow = () => {
     setPage(1);
     load(1, pageSize);
+  };
+
+  const toggleSort = (column: string) => {
+    setSortDir((direction) => sortBy === column ? (direction === 'asc' ? 'desc' : 'asc') : 'asc');
+    setSortBy(column);
+    setPage(1);
   };
 
   const openCreate = () => {
@@ -262,20 +272,20 @@ export default function UsersPage() {
         <table className="data-table">
           <thead>
             <tr>
-              <th>Họ tên</th>
-              <th>Email</th>
+              <SortHeader label="Họ tên" column="fullname" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Email" column="email" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <th>SĐT</th>
-              <th>Vai trò</th>
+              <SortHeader label="Vai trò" column="role" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <th>Trạng thái</th>
-              <th>Ngày tạo</th>
-              {isAdmin && <th className="text-right">Thao tác</th>}
+              <SortHeader label="Ngày tạo" column="createdAt" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <th className="text-right">Thao tác</th>
             </tr>
           </thead>
           <tbody>
             {items.map((u) => (
               <tr key={u.id}>
                 <td className="font-medium">{u.fullName}</td>
-                <td className="text-slate-600">{u.email}</td>
+                <td>{u.email}</td>
                 <td>{u.phone || '—'}</td>
                 <td>
                   <span className={roleBadge[u.role] || 'badge-neutral'}>{u.role}</span>
@@ -285,11 +295,13 @@ export default function UsersPage() {
                     {u.isActive ? 'Active' : 'Inactive'}
                   </span>
                 </td>
-                <td className="text-xs text-slate-500">
-                  {u.createdAt ? format(new Date(u.createdAt), 'dd/MM/yyyy') : '—'}
-                </td>
-                {isAdmin && (
-                  <td className="text-right whitespace-nowrap space-x-1">
+                <td>{u.createdAt ? format(new Date(u.createdAt), 'dd/MM/yyyy') : '—'}</td>
+                <td className="text-right whitespace-nowrap space-x-1">
+                  <button type="button" className="btn-ghost btn-sm" title="Chi tiết" onClick={() => setDetail(u)}>
+                    <Eye size={14} />
+                  </button>
+                  {isAdmin && (
+                    <>
                     <button className="btn-ghost btn-sm" title="Sửa" onClick={() => openEdit(u)}>
                       <Pencil size={14} />
                     </button>
@@ -301,13 +313,14 @@ export default function UsersPage() {
                     >
                       <Trash2 size={14} />
                     </button>
-                  </td>
-                )}
+                    </>
+                  )}
+                </td>
               </tr>
             ))}
             {items.length === 0 && !loading && (
               <tr>
-                <td colSpan={isAdmin ? 7 : 6} className="text-center text-slate-400 py-10">
+                <td colSpan={7} className="text-center text-slate-400 py-10">
                   Không có dữ liệu (kiểm tra seed Development hoặc quyền Admin/Manager)
                 </td>
               </tr>
@@ -432,6 +445,30 @@ export default function UsersPage() {
               Đang hoạt động
             </label>
           </form>
+      </Modal>
+      <Modal
+          open={Boolean(detail)}
+          onClose={() => setDetail(null)}
+          title={detail ? `Chi tiết người dùng #${detail.id}` : 'Chi tiết người dùng'}
+          footer={<Button variant="secondary" onClick={() => setDetail(null)}>Đóng</Button>}
+      >
+          {detail && (
+            <DetailGrid>
+              <DetailItem label="Họ tên">{detail.fullName}</DetailItem>
+              <DetailItem label="Email">{detail.email}</DetailItem>
+              <DetailItem label="Số điện thoại">{detail.phone || '—'}</DetailItem>
+              <DetailItem label="Vai trò">{detail.role}</DetailItem>
+              <DetailItem label="Trạng thái">{detail.isActive ? 'Đang hoạt động' : 'Ngừng hoạt động'}</DetailItem>
+              <DetailItem label="Ngày sinh">
+                {detail.dateOfBirth ? format(new Date(detail.dateOfBirth), 'dd/MM/yyyy') : '—'}
+              </DetailItem>
+              <DetailItem label="Giới tính">{detail.gender || '—'}</DetailItem>
+              <DetailItem label="Ngày tạo">
+                {detail.createdAt ? format(new Date(detail.createdAt), 'dd/MM/yyyy') : '—'}
+              </DetailItem>
+              <DetailItem label="Địa chỉ" full>{detail.address || '—'}</DetailItem>
+            </DetailGrid>
+          )}
       </Modal>
     </div>
   );

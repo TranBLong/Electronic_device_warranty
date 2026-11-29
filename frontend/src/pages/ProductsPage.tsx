@@ -2,9 +2,11 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { api, getErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import type { Product } from '../types';
-import { Plus, Pencil, Trash2, Search, Package } from 'lucide-react';
-import { Button, Input, Alert, Modal, EmptyState, Select } from '../components/ui';
+import { Plus, Pencil, Trash2, Search, Package, Eye } from 'lucide-react';
+import { format } from 'date-fns';
+import { Button, Input, Alert, Modal, EmptyState, Select, DetailGrid, DetailItem } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
+import { SortHeader } from '../components/SortHeader';
 
 function mapProduct(d: any): Product {
   return {
@@ -35,6 +37,9 @@ export default function ProductsPage() {
 
   const [items, setItems] = useState<Product[]>([]);
   const [keyword, setKeyword] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<number | ''>('');
+  const [sortBy, setSortBy] = useState('name');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
   const [error, setError] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -47,6 +52,7 @@ export default function ProductsPage() {
   const [form, setForm] = useState(empty);
   const [categories, setCategories] = useState<{ id: number; name: string }[]>([]);
   const [saving, setSaving] = useState(false);
+  const [detail, setDetail] = useState<Product | null>(null);
 
   const load = useCallback(
     async (p = page, size = pageSize) => {
@@ -57,8 +63,9 @@ export default function ProductsPage() {
             pageNumber: p,
             pageSize: size,
             keyword: keyword.trim() || undefined,
-            sortBy: 'name',
-            isDescending: false,
+            categoryId: categoryFilter || undefined,
+            sortBy,
+            sortDir,
           },
         });
         const parsed = parsePaged(data, mapProduct);
@@ -74,7 +81,7 @@ export default function ProductsPage() {
         setLoading(false);
       }
     },
-    [keyword, page, pageSize]
+    [keyword, categoryFilter, page, pageSize, sortBy, sortDir]
   );
 
   const loadCategories = async () => {
@@ -102,11 +109,17 @@ export default function ProductsPage() {
   useEffect(() => {
     load(page, pageSize);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pageSize]);
+  }, [page, pageSize, sortBy, sortDir, categoryFilter]);
 
   const searchNow = () => {
     setPage(1);
     load(1, pageSize);
+  };
+
+  const toggleSort = (column: string) => {
+    setSortDir((direction) => sortBy === column ? (direction === 'asc' ? 'desc' : 'asc') : 'asc');
+    setSortBy(column);
+    setPage(1);
   };
 
   const openCreate = () => {
@@ -201,6 +214,20 @@ export default function ProductsPage() {
               onKeyDown={(e) => e.key === 'Enter' && searchNow()}
             />
           </div>
+          <div className="w-full sm:w-56 shrink-0">
+            <Select
+              value={categoryFilter}
+              onValueChange={(value) => {
+                setCategoryFilter(value ? +value : '');
+                setPage(1);
+              }}
+              placeholder="Tất cả danh mục"
+              options={[
+                { value: '', label: 'Tất cả danh mục' },
+                ...categories.map((category) => ({ value: category.id, label: category.name })),
+              ]}
+            />
+          </div>
           <div className="shrink-0">
             <Button variant="secondary" className="w-full sm:w-auto" onClick={searchNow} disabled={loading}>
               {loading ? 'Đang tải…' : 'Tìm kiếm'}
@@ -213,13 +240,13 @@ export default function ProductsPage() {
         <table className="data-table">
           <thead>
             <tr>
-              <th>Tên</th>
-              <th>Hãng</th>
-              <th>Model</th>
-              <th>Serial</th>
-              <th>BH (tháng)</th>
+              <SortHeader label="Tên" column="name" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Hãng" column="brand" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Model" column="model" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Serial" column="serial" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="BH (tháng)" column="warranty" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <th>Danh mục</th>
-              {canWrite && <th className="text-right">Thao tác</th>}
+              <th className="text-right">Thao tác</th>
             </tr>
           </thead>
           <tbody>
@@ -230,9 +257,13 @@ export default function ProductsPage() {
                 <td>{p.model}</td>
                 <td className="font-mono text-xs">{p.serialNumber}</td>
                 <td>{p.warrantyMonths}</td>
-                <td className="text-slate-500 text-sm">{p.categoryName || '—'}</td>
-                {canWrite && (
-                  <td className="text-right space-x-1">
+                <td>{p.categoryName || '—'}</td>
+                <td className="text-right whitespace-nowrap space-x-1">
+                  <button type="button" className="btn-ghost btn-sm" onClick={() => setDetail(p)} title="Chi tiết">
+                    <Eye size={14} />
+                  </button>
+                  {canWrite && (
+                    <>
                     <button className="btn-ghost btn-sm" onClick={() => openEdit(p)} title="Sửa">
                       <Pencil size={14} />
                     </button>
@@ -243,8 +274,9 @@ export default function ProductsPage() {
                     >
                       <Trash2 size={14} />
                     </button>
-                  </td>
-                )}
+                    </>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -325,6 +357,26 @@ export default function ProductsPage() {
             />
           </div>
         </form>
+      </Modal>
+      <Modal
+        open={Boolean(detail)}
+        onClose={() => setDetail(null)}
+        title={detail ? `Chi tiết sản phẩm #${detail.id}` : 'Chi tiết sản phẩm'}
+        footer={<Button variant="secondary" onClick={() => setDetail(null)}>Đóng</Button>}
+      >
+        {detail && (
+          <DetailGrid>
+            <DetailItem label="Tên sản phẩm">{detail.name}</DetailItem>
+            <DetailItem label="Hãng">{detail.brand}</DetailItem>
+            <DetailItem label="Model">{detail.model}</DetailItem>
+            <DetailItem label="Serial"><span className="font-mono text-xs">{detail.serialNumber}</span></DetailItem>
+            <DetailItem label="Thời hạn bảo hành">{detail.warrantyMonths} tháng</DetailItem>
+            <DetailItem label="Danh mục">{detail.categoryName || '—'}</DetailItem>
+            <DetailItem label="Ngày tạo" full>
+              {detail.createdAt ? format(new Date(detail.createdAt), 'dd/MM/yyyy HH:mm') : '—'}
+            </DetailItem>
+          </DetailGrid>
+        )}
       </Modal>
     </div>
   );

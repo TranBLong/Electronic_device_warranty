@@ -20,6 +20,7 @@ public sealed class ProductsController(AppDbContext dbContext) : ControllerBase
     [HttpGet]
     public async Task<ActionResult<PagedResult<ProductResponse>>> GetAll(
         [FromQuery] QueryParameters query,
+        [FromQuery] int? categoryId,
         CancellationToken cancellationToken)
     {
         var q = dbContext.Products.AsNoTracking().Include(product => product.Category).AsQueryable();
@@ -31,6 +32,8 @@ public sealed class ProductsController(AppDbContext dbContext) : ControllerBase
                 p.Model.ToLower().Contains(term) ||
                 p.SerialNumber.ToLower().Contains(term));
         }
+        if (categoryId is int selectedCategoryId)
+            q = q.Where(p => p.CategoryId == selectedCategoryId);
         var sortKey = (query.SortBy ?? "name").ToLowerInvariant();
         var desc = query.IsDescending;
         q = sortKey switch

@@ -1,10 +1,11 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { api, getErrorMessage } from '../api/client';
-import type { Category } from '../types';
-import { Plus, Pencil, Trash2, FolderOpen, Search } from 'lucide-react';
+import type { Category, Product } from '../types';
+import { Plus, Pencil, Trash2, FolderOpen, Search, Package, Eye } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
-import { Button, Modal } from '../components/ui';
+import { Button, Modal, Alert, DetailGrid, DetailItem } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
+import { format } from 'date-fns';
 
 function mapCat(d: any): Category {
   return {
@@ -33,6 +34,14 @@ export default function CategoriesPage() {
   const [editing, setEditing] = useState<Category | null>(null);
   const [form, setForm] = useState({ name: '', description: '' });
   const [saving, setSaving] = useState(false);
+  const [detail, setDetail] = useState<Category | null>(null);
+  const [productsFor, setProductsFor] = useState<Category | null>(null);
+  const [catProducts, setCatProducts] = useState<Product[]>([]);
+  const [prodKeyword, setProdKeyword] = useState('');
+  const [prodLoading, setProdLoading] = useState(false);
+  const [prodPage, setProdPage] = useState(1);
+  const [prodTotalPages, setProdTotalPages] = useState(1);
+  const [prodTotalCount, setProdTotalCount] = useState(0);
 
   const load = async (p = page, size = pageSize) => {
     try {
@@ -64,6 +73,49 @@ export default function CategoriesPage() {
   const toggleSortDirection = () => {
     setSortDir((direction) => direction === 'asc' ? 'desc' : 'asc');
     setPage(1);
+  };
+
+  const loadCategoryProducts = async (category: Category, p = 1, keyword = prodKeyword) => {
+    setProdLoading(true);
+    try {
+      const { data } = await api.get('/api/products', {
+        params: {
+          categoryId: category.id,
+          pageNumber: p,
+          pageSize: 10,
+          keyword: keyword.trim() || undefined,
+          sortBy: 'name',
+          sortDir: 'asc',
+        },
+      });
+      const parsed = parsePaged(data, (d: any): Product => ({
+        id: d.id ?? d.Id,
+        name: d.name ?? d.Name,
+        brand: d.brand ?? d.Brand,
+        model: d.model ?? d.Model,
+        serialNumber: d.serialNumber ?? d.SerialNumber,
+        warrantyMonths: d.warrantyMonths ?? d.WarrantyMonths,
+        createdAt: d.createdAt ?? d.CreatedAt,
+        categoryId: d.categoryId ?? d.CategoryId ?? null,
+        categoryName: d.categoryName ?? d.CategoryName ?? null,
+      }));
+      setCatProducts(parsed.items);
+      setProdPage(parsed.page);
+      setProdTotalPages(parsed.totalPages);
+      setProdTotalCount(parsed.totalCount);
+    } catch (err) {
+      setError(getErrorMessage(err));
+      setCatProducts([]);
+    } finally {
+      setProdLoading(false);
+    }
+  };
+
+  const openProducts = async (category: Category) => {
+    setProductsFor(category);
+    setProdKeyword('');
+    setProdPage(1);
+    await loadCategoryProducts(category, 1, '');
   };
 
   const openCreate = () => {
@@ -182,8 +234,24 @@ export default function CategoriesPage() {
             <p className="text-sm text-slate-500 mt-2 line-clamp-2 min-h-[2.5rem]">
               {c.description || 'Chưa có mô tả'}
             </p>
+            <div className="mt-4 flex gap-2 flex-wrap">
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 text-sm text-slate-600 hover:underline"
+                onClick={() => setDetail(c)}
+              >
+                <Eye size={14} /> Chi tiết
+              </button>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 text-sm text-amber-700 hover:underline"
+                onClick={() => openProducts(c)}
+              >
+                <Package size={14} /> Sản phẩm
+              </button>
+            </div>
             {canWrite && (
-              <div className="mt-4 flex gap-2">
+              <div className="mt-2 flex gap-2">
                 <button
                   className="inline-flex items-center gap-1 text-sm text-orange-700 hover:underline"
                   onClick={() => openEdit(c)}
@@ -215,6 +283,91 @@ export default function CategoriesPage() {
         onPageChange={setPage}
         onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
       />
+
+      <Modal
+        open={Boolean(detail)}
+        onClose={() => setDetail(null)}
+        title={detail ? `Chi tiết danh mục #${detail.id}` : 'Chi tiết danh mục'}
+        footer={<Button variant="secondary" onClick={() => setDetail(null)}>Đóng</Button>}
+      >
+        {detail && (
+          <DetailGrid>
+            <DetailItem label="Tên danh mục">{detail.name}</DetailItem>
+            <DetailItem label="Trạng thái">{detail.isActive ? 'Đang hoạt động' : 'Ngừng hoạt động'}</DetailItem>
+            <DetailItem label="Ngày tạo">
+              {detail.createdAt ? format(new Date(detail.createdAt), 'dd/MM/yyyy HH:mm') : '—'}
+            </DetailItem>
+            <DetailItem label="Mô tả" full>{detail.description || 'Chưa có mô tả'}</DetailItem>
+          </DetailGrid>
+        )}
+      </Modal>
+
+      <Modal
+        open={Boolean(productsFor)}
+        onClose={() => setProductsFor(null)}
+        title={productsFor ? `Sản phẩm — ${productsFor.name}` : 'Sản phẩm'}
+        panelClassName="max-w-2xl"
+        footer={<Button variant="secondary" onClick={() => setProductsFor(null)}>Đóng</Button>}
+      >
+        {error && <div className="mb-3"><Alert type="error">{error}</Alert></div>}
+        <div className="mb-3 flex gap-2">
+          <div className="relative flex-1">
+            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              className="input pl-9"
+              placeholder="Tìm trong danh mục…"
+              value={prodKeyword}
+              onChange={(e) => setProdKeyword(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && productsFor) {
+                  loadCategoryProducts(productsFor, 1, prodKeyword);
+                }
+              }}
+            />
+          </div>
+          <Button
+            variant="secondary"
+            disabled={prodLoading || !productsFor}
+            onClick={() => productsFor && loadCategoryProducts(productsFor, 1, prodKeyword)}
+          >
+            Tìm
+          </Button>
+        </div>
+        <p className="mb-2 text-xs text-slate-500">
+          {prodTotalCount > 0
+            ? `${prodTotalCount.toLocaleString('vi-VN')} sản phẩm`
+            : 'Không có sản phẩm'}
+        </p>
+        {prodLoading ? (
+          <p className="text-sm text-slate-500 py-6 text-center">Đang tải…</p>
+        ) : (
+          <ul className="max-h-[50vh] space-y-2 overflow-y-auto">
+            {catProducts.map((product) => (
+              <li key={product.id} className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-sm">
+                <div className="font-medium text-slate-800">{product.name}</div>
+                <div className="mt-0.5 text-xs text-slate-500">
+                  {product.brand} · {product.model} ·{' '}
+                  <span className="font-mono">{product.serialNumber}</span> · BH {product.warrantyMonths} tháng
+                </div>
+              </li>
+            ))}
+            {catProducts.length === 0 && (
+              <li className="py-8 text-center text-slate-400">Không có sản phẩm trong danh mục này</li>
+            )}
+          </ul>
+        )}
+        {prodTotalPages > 1 && productsFor && (
+          <div className="mt-3">
+            <Pagination
+              page={prodPage}
+              totalPages={prodTotalPages}
+              totalCount={prodTotalCount}
+              pageSize={10}
+              onPageChange={(p) => loadCategoryProducts(productsFor, p, prodKeyword)}
+            />
+          </div>
+        )}
+      </Modal>
 
       <Modal
         open={modal}

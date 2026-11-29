@@ -83,6 +83,15 @@ export interface RepairRequest {
   statusHistory: RepairStatusHistory[];
 }
 
+export interface RepairRequestAttachment {
+  id: number;
+  fileName: string;
+  contentType: string;
+  fileSize: number;
+  uploadedAt: string;
+  uploadedById: number;
+}
+
 export interface DashboardSummary {
   totalWarrantyCards: number;
   activeWarrantyCards: number;

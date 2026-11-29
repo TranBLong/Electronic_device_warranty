@@ -298,6 +298,31 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   );
 }
 
+export function DetailGrid({ children }: { children: ReactNode }) {
+  return (
+    <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+      {children}
+    </dl>
+  );
+}
+
+export function DetailItem({
+  label,
+  children,
+  full = false,
+}: {
+  label: string;
+  children: ReactNode;
+  full?: boolean;
+}) {
+  return (
+    <div className={full ? 'sm:col-span-2' : undefined}>
+      <dt className="text-xs font-medium uppercase tracking-wide text-slate-400">{label}</dt>
+      <dd className="mt-0.5 break-words text-slate-800">{children ?? '—'}</dd>
+    </div>
+  );
+}
+
 /* ---------- Stat card ---------- */
 export function StatCard({ title, value, icon, trend, color = 'blue' }: {
   title: string; value: string | number; icon: ReactNode; trend?: string; color?: string;

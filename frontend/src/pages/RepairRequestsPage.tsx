@@ -1,10 +1,10 @@
-import { FormEvent, useEffect, useState } from 'react';
+import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
 import { api, getErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/authStore';
-import type { RepairRequest, WarrantyCard, User, RepairRequestStatus, RepairPartLine, Part } from '../types';
-import { Plus, Pencil, Trash2, Eye } from 'lucide-react';
+import type { RepairRequest, WarrantyCard, User, RepairRequestStatus, RepairPartLine, Part, RepairRequestAttachment } from '../types';
+import { Download, ImagePlus, Plus, Pencil, Trash2, Eye } from 'lucide-react';
 import { format } from 'date-fns';
-import { Button, Alert, PageHeader, EmptyState, Select, TextArea, Input, Modal } from '../components/ui';
+import { Button, Alert, PageHeader, EmptyState, Select, TextArea, Input, Modal, DetailGrid, DetailItem } from '../components/ui';
 import { SortHeader } from '../components/SortHeader';
 import { Pagination, parsePaged } from '../components/Pagination';
 
@@ -71,7 +71,14 @@ export default function RepairRequestsPage() {
   const [keyword, setKeyword] = useState('');
   const [appliedKeyword, setAppliedKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
-  const [viewDesc, setViewDesc] = useState<RepairRequest | null>(null);
+  const [viewDetail, setViewDetail] = useState<RepairRequest | null>(null);
+  const [attachmentRequestId, setAttachmentRequestId] = useState<number | null>(null);
+  const [attachments, setAttachments] = useState<RepairRequestAttachment[]>([]);
+  const [attachmentLoading, setAttachmentLoading] = useState(false);
+  const [attachmentUploading, setAttachmentUploading] = useState(false);
+  const [attachmentReload, setAttachmentReload] = useState(0);
+  const [attachmentError, setAttachmentError] = useState('');
+  const [previewUrls, setPreviewUrls] = useState<Record<number, string>>({});
 
   const loadAllCards = async () => {
     const allCards: WarrantyCard[] = [];
@@ -167,6 +174,71 @@ export default function RepairRequestsPage() {
     load(page, pageSize);
   }, [page, pageSize, sortBy, sortDir, appliedKeyword, statusFilter]);
 
+  useEffect(() => {
+    let active = true;
+    const objectUrls: string[] = [];
+
+    setAttachments([]);
+    setPreviewUrls({});
+    setAttachmentError('');
+    if (attachmentRequestId === null) {
+      setAttachmentLoading(false);
+      return;
+    }
+
+    setAttachmentLoading(true);
+    const loadAttachments = async () => {
+      try {
+        const { data } = await api.get(`/api/repair-requests/${attachmentRequestId}/attachments`);
+        const list: RepairRequestAttachment[] = (Array.isArray(data) ? data : []).map((item: any) => ({
+          id: item.id ?? item.Id,
+          fileName: item.fileName ?? item.FileName,
+          contentType: item.contentType ?? item.ContentType,
+          fileSize: item.fileSize ?? item.FileSize,
+          uploadedAt: item.uploadedAt ?? item.UploadedAt,
+          uploadedById: item.uploadedById ?? item.UploadedById,
+        }));
+        if (!active) return;
+        setAttachments(list);
+
+        const imageUrls = await Promise.all(
+          list.filter((attachment) => attachment.contentType.startsWith('image/')).map(async (attachment) => {
+            const response = await api.get(
+              `/api/repair-requests/${attachmentRequestId}/attachments/${attachment.id}/download`,
+              { responseType: 'blob' }
+            );
+            const url = URL.createObjectURL(response.data);
+            if (!active) {
+              URL.revokeObjectURL(url);
+              return [attachment.id, ''] as const;
+            }
+            objectUrls.push(url);
+            return [attachment.id, url] as const;
+          })
+        );
+        if (!active) return;
+        const urlsById: Record<number, string> = {};
+        imageUrls.forEach(([id, url]) => { urlsById[id] = url; });
+        setPreviewUrls(urlsById);
+      } catch (err) {
+        if (active) {
+          objectUrls.forEach((url) => URL.revokeObjectURL(url));
+          objectUrls.length = 0;
+          setPreviewUrls({});
+          setAttachmentError(getErrorMessage(err));
+        }
+      } finally {
+        if (active) setAttachmentLoading(false);
+      }
+    };
+
+    void loadAttachments();
+    return () => {
+      active = false;
+      objectUrls.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [attachmentRequestId, attachmentReload]);
+
   const toggleSort = (column: string) => {
     setSortDir((direction) => sortBy === column ? (direction === 'asc' ? 'desc' : 'asc') : 'asc');
     setSortBy(column);
@@ -236,6 +308,45 @@ export default function RepairRequestsPage() {
       await load();
     } catch (err) {
       setError(getErrorMessage(err));
+    }
+  };
+
+  const onUploadAttachment = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (!file || attachmentRequestId === null) return;
+
+    setAttachmentError('');
+    setAttachmentUploading(true);
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      await api.post(`/api/repair-requests/${attachmentRequestId}/attachments`, body);
+      setAttachmentReload((version) => version + 1);
+    } catch (err) {
+      setAttachmentError(getErrorMessage(err));
+    } finally {
+      setAttachmentUploading(false);
+      input.value = '';
+    }
+  };
+
+  const downloadAttachment = async (attachment: RepairRequestAttachment) => {
+    if (attachmentRequestId === null) return;
+    setAttachmentError('');
+    try {
+      const response = await api.get(
+        `/api/repair-requests/${attachmentRequestId}/attachments/${attachment.id}/download`,
+        { responseType: 'blob' }
+      );
+      const url = URL.createObjectURL(response.data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = attachment.fileName;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setAttachmentError(getErrorMessage(err));
     }
   };
 
@@ -438,10 +549,8 @@ export default function RepairRequestsPage() {
             <tr>
               <SortHeader label="ID" column="id" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Khách hàng" column="customer" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              <SortHeader label="Mô tả" column="description" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Trạng thái" column="status" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Kỹ thuật viên" column="technician" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              <SortHeader label="Ngày tạo" column="createdAt" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <th className="px-4 py-3 text-right text-xs font-semibold uppercase">Thao tác</th>
             </tr>
           </thead>
@@ -450,26 +559,28 @@ export default function RepairRequestsPage() {
               <tr key={r.id}>
                 <td className="font-medium">#{r.id}</td>
                 <td>{r.customerName || `#${r.customerId}`}</td>
-                <td className="w-[260px] max-w-[260px] align-top">
-                  <p className="line-clamp-2 break-words text-sm leading-5" title={r.description}>
-                    {r.description}
-                  </p>
-                  {r.description && r.description.length > 55 && (
-                    <button
-                      type="button"
-                      className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-700 hover:underline"
-                      onClick={() => setViewDesc(r)}
-                    >
-                      <Eye size={12} />
-                      Xem
-                    </button>
-                  )}
-                </td>
                 <td><span className={statusColor[r.status] || 'badge-neutral'}>{r.status}</span></td>
                 <td>{r.technicianName || <span className="text-slate-400">Chưa gán</span>}</td>
-                <td className="text-xs text-slate-500">{r.createdAt ? format(new Date(r.createdAt), 'dd/MM/yyyy HH:mm') : ''}</td>
-                <td className="w-[330px] whitespace-nowrap text-right align-middle">
+                <td className="whitespace-nowrap text-right align-middle">
                   <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm"
+                      title="Chi tiết yêu cầu"
+                      aria-label={`Chi tiết yêu cầu ${r.id}`}
+                      onClick={() => setViewDetail(r)}
+                    >
+                      <Eye size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm text-blue-600"
+                      title="Ảnh / file lỗi"
+                      aria-label={`Ảnh và tệp đính kèm yêu cầu ${r.id}`}
+                      onClick={() => setAttachmentRequestId(r.id)}
+                    >
+                      <ImagePlus size={14} />
+                    </button>
                     {canAssign && !r.technicianId && r.status === 'Received' && (
                       <Button size="sm" variant="secondary" onClick={() => {
                         setAssignId(r.id);
@@ -519,18 +630,97 @@ export default function RepairRequestsPage() {
       </div>
 
       <Modal
-        open={Boolean(viewDesc)}
-        onClose={() => setViewDesc(null)}
-        title={viewDesc ? `Mô tả yêu cầu #${viewDesc.id}` : 'Mô tả yêu cầu'}
-        footer={
-          <Button variant="secondary" onClick={() => setViewDesc(null)}>
-            Đóng
-          </Button>
-        }
+        open={Boolean(viewDetail)}
+        onClose={() => setViewDetail(null)}
+        title={viewDetail ? `Chi tiết yêu cầu #${viewDetail.id}` : 'Chi tiết yêu cầu'}
+        footer={<Button variant="secondary" onClick={() => setViewDetail(null)}>Đóng</Button>}
       >
-        <p className="max-h-[60vh] overflow-y-auto whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">
-          {viewDesc?.description || 'Không có mô tả'}
-        </p>
+        {viewDetail && (
+          <DetailGrid>
+            <DetailItem label="Khách hàng">{viewDetail.customerName || `#${viewDetail.customerId}`}</DetailItem>
+            <DetailItem label="Phiếu bảo hành">#{viewDetail.warrantyCardId}</DetailItem>
+            <DetailItem label="Trạng thái">{viewDetail.status}</DetailItem>
+            <DetailItem label="Kỹ thuật viên">{viewDetail.technicianName || 'Chưa gán'}</DetailItem>
+            <DetailItem label="Ngày tạo">{viewDetail.createdAt ? format(new Date(viewDetail.createdAt), 'dd/MM/yyyy HH:mm') : '—'}</DetailItem>
+            <DetailItem label="Cập nhật">{viewDetail.updatedAt ? format(new Date(viewDetail.updatedAt), 'dd/MM/yyyy HH:mm') : '—'}</DetailItem>
+            <DetailItem label="Mô tả sự cố" full>
+              <p className="whitespace-pre-wrap">{viewDetail.description || 'Không có mô tả'}</p>
+            </DetailItem>
+            <DetailItem label="Lịch sử trạng thái" full>
+              {viewDetail.statusHistory.length > 0 ? (
+                <ul className="mt-1 space-y-1">
+                  {viewDetail.statusHistory.map((history) => (
+                    <li key={history.id}>
+                      {history.oldStatus ? `${history.oldStatus} → ` : ''}{history.newStatus}
+                      {' · '}{format(new Date(history.changedAt), 'dd/MM/yyyy HH:mm')}
+                    </li>
+                  ))}
+                </ul>
+              ) : 'Chưa có lịch sử'}
+            </DetailItem>
+          </DetailGrid>
+        )}
+      </Modal>
+
+      <Modal
+        open={attachmentRequestId !== null}
+        onClose={() => setAttachmentRequestId(null)}
+        title={`Ảnh / tệp lỗi${attachmentRequestId !== null ? ` — yêu cầu #${attachmentRequestId}` : ''}`}
+        footer={<Button type="button" variant="secondary" onClick={() => setAttachmentRequestId(null)}>Đóng</Button>}
+      >
+        {attachmentError && <div className="mb-3"><Alert type="error">{attachmentError}</Alert></div>}
+        <div className="mb-4">
+          <label className="label" htmlFor="repair-attachment">
+            Tải ảnh hoặc PDF (JPG, PNG, WebP, GIF, PDF; tối đa 10 MB)
+          </label>
+          <input
+            id="repair-attachment"
+            className="input"
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
+            disabled={attachmentLoading || attachmentUploading}
+            onChange={onUploadAttachment}
+          />
+        </div>
+        {(attachmentLoading || attachmentUploading) && (
+          <p className="mb-3 text-sm text-slate-500">
+            {attachmentUploading ? 'Đang tải tệp lên…' : 'Đang tải tệp…'}
+          </p>
+        )}
+        {!attachmentLoading && attachments.length === 0 && (
+          <p className="text-sm text-slate-400">Chưa có ảnh hoặc tệp đính kèm.</p>
+        )}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {attachments.map((attachment) => {
+            const preview = previewUrls[attachment.id];
+            const isImage = attachment.contentType.startsWith('image/');
+            return (
+              <div key={attachment.id} className="overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                {isImage && preview ? (
+                  <a href={preview} target="_blank" rel="noreferrer" className="block">
+                    <img src={preview} alt={attachment.fileName} className="h-36 w-full object-cover" />
+                  </a>
+                ) : (
+                  <div className="flex h-36 items-center justify-center bg-slate-100 px-2 text-center text-xs text-slate-500">
+                    {attachment.fileName}
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2 p-2 text-xs">
+                  <span className="truncate" title={attachment.fileName}>{attachment.fileName}</span>
+                  <button
+                    type="button"
+                    className="shrink-0 text-indigo-600 hover:text-indigo-800"
+                    title="Tải xuống"
+                    aria-label={`Tải xuống ${attachment.fileName}`}
+                    onClick={() => downloadAttachment(attachment)}
+                  >
+                    <Download size={14} />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </Modal>
 
       <Modal

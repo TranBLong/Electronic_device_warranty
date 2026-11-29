@@ -2,8 +2,8 @@ import { FormEvent, useEffect, useState } from 'react';
 import { api, getErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import type { ServiceCenter } from '../types';
-import { Plus, Pencil, Trash2 } from 'lucide-react';
-import { Button, Input, Alert, Modal, PageHeader, EmptyState } from '../components/ui';
+import { Eye, Plus, Pencil, Trash2 } from 'lucide-react';
+import { Button, Input, Alert, Modal, PageHeader, EmptyState, DetailGrid, DetailItem } from '../components/ui';
 import { SortHeader } from '../components/SortHeader';
 import { Pagination, parsePaged } from '../components/Pagination';
 
@@ -28,6 +28,7 @@ export default function ServiceCentersPage() {
   const [form, setForm] = useState({ name: '', address: '', phone: '' });
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [detail, setDetail] = useState<ServiceCenter | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [totalPages, setTotalPages] = useState(1);
@@ -145,7 +146,8 @@ export default function ServiceCentersPage() {
               <SortHeader label="Địa chỉ" column="address" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <th className="px-4 py-3 text-xs font-semibold uppercase">SĐT</th>
               <th className="px-4 py-3 text-xs font-semibold uppercase">Trạng thái</th>
-              {canWrite && <th className="px-4 py-3 text-right text-xs font-semibold uppercase">Thao tác</th>}
+              <SortHeader label="ID" column="id" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <th className="px-4 py-3 text-right text-xs font-semibold uppercase">Thao tác</th>
             </tr>
           </thead>
           <tbody>
@@ -155,8 +157,13 @@ export default function ServiceCentersPage() {
                 <td>{c.address}</td>
                 <td>{c.phone || '—'}</td>
                 <td><span className={c.isActive ? 'badge-success' : 'badge-neutral'}>{c.isActive ? 'Active' : 'Inactive'}</span></td>
-                {canWrite && (
-                  <td className="text-right space-x-1">
+                <td className="font-mono text-xs">{c.id}</td>
+                <td className="text-right whitespace-nowrap space-x-1">
+                  <button type="button" className="btn-ghost btn-sm" onClick={() => setDetail(c)} title="Chi tiết">
+                    <Eye size={14} />
+                  </button>
+                  {canWrite && (
+                    <>
                     <button className="btn-ghost btn-sm" onClick={() => openEdit(c)}><Pencil size={14} /></button>
                     <button
                       type="button"
@@ -168,8 +175,9 @@ export default function ServiceCentersPage() {
                     >
                       <Trash2 size={14} />
                     </button>
-                  </td>
-                )}
+                    </>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -191,6 +199,22 @@ export default function ServiceCentersPage() {
           <Input label="Địa chỉ" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} required />
           <Input label="SĐT" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
         </form>
+      </Modal>
+      <Modal
+        open={Boolean(detail)}
+        onClose={() => setDetail(null)}
+        title={detail ? `Chi tiết trung tâm #${detail.id}` : 'Chi tiết trung tâm'}
+        footer={<Button variant="secondary" onClick={() => setDetail(null)}>Đóng</Button>}
+      >
+        {detail && (
+          <DetailGrid>
+            <DetailItem label="Tên">{detail.name}</DetailItem>
+            <DetailItem label="Số điện thoại">{detail.phone || '—'}</DetailItem>
+            <DetailItem label="Trạng thái">{detail.isActive ? 'Đang hoạt động' : 'Ngừng hoạt động'}</DetailItem>
+            <DetailItem label="Ngày tạo">{new Date(detail.createdAt).toLocaleDateString('vi-VN')}</DetailItem>
+            <DetailItem label="Địa chỉ" full>{detail.address}</DetailItem>
+          </DetailGrid>
+        )}
       </Modal>
     </div>
   );

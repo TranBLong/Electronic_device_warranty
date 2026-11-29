@@ -2,9 +2,9 @@ import { FormEvent, useEffect, useState } from 'react';
 import { api, getErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import type { WarrantyCard, Product, User } from '../types';
-import { Plus, Pencil, Trash2 } from 'lucide-react';
+import { Eye, Plus, Pencil, Trash2 } from 'lucide-react';
 import { format } from 'date-fns';
-import { Button, Alert, PageHeader, EmptyState, Select, Input, Modal } from '../components/ui';
+import { Button, Alert, PageHeader, EmptyState, Select, Input, Modal, DetailGrid, DetailItem } from '../components/ui';
 import { SortHeader } from '../components/SortHeader';
 import { Pagination, parsePaged } from '../components/Pagination';
 
@@ -48,6 +48,7 @@ export default function WarrantyCardsPage() {
   const [keyword, setKeyword] = useState('');
   const [appliedKeyword, setAppliedKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [detail, setDetail] = useState<WarrantyCard | null>(null);
 
   const load = async (p = page, size = pageSize) => {
     try {
@@ -241,6 +242,23 @@ export default function WarrantyCardsPage() {
               }}
             />
           </div>
+          <Modal
+            open={Boolean(detail)}
+            onClose={() => setDetail(null)}
+            title={detail ? `Chi tiết phiếu bảo hành #${detail.id}` : 'Chi tiết phiếu bảo hành'}
+            footer={<Button variant="secondary" onClick={() => setDetail(null)}>Đóng</Button>}
+          >
+            {detail && (
+              <DetailGrid>
+                <DetailItem label="Sản phẩm">{detail.productName || `Sản phẩm #${detail.productId}`}</DetailItem>
+                <DetailItem label="Serial"><span className="font-mono text-xs">{detail.productSerial || '—'}</span></DetailItem>
+                <DetailItem label="Khách hàng">{detail.customerName || `Khách hàng #${detail.customerId}`}</DetailItem>
+                <DetailItem label="Ngày bắt đầu">{detail.startDate ? format(new Date(detail.startDate), 'dd/MM/yyyy') : '—'}</DetailItem>
+                <DetailItem label="Ngày kết thúc">{detail.endDate ? format(new Date(detail.endDate), 'dd/MM/yyyy') : '—'}</DetailItem>
+                <DetailItem label="Trạng thái">{detail.status}</DetailItem>
+              </DetailGrid>
+            )}
+          </Modal>
           <div className="w-full sm:w-44 shrink-0">
             <Select
               label="Trạng thái"
@@ -264,30 +282,31 @@ export default function WarrantyCardsPage() {
         <table className="data-table">
           <thead>
             <tr>
-              <SortHeader label="ID" column="id" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Sản phẩm" column="productName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Khách hàng" column="customerName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              <SortHeader label="Bắt đầu" column="startDate" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Kết thúc" column="endDate" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Trạng thái" column="status" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              {canWrite && <th className="px-4 py-3 text-right text-xs font-semibold uppercase">Thao tác</th>}
+              <th className="px-4 py-3 text-right text-xs font-semibold uppercase">Thao tác</th>
             </tr>
           </thead>
           <tbody>
             {items.map((c) => (
               <tr key={c.id}>
-                <td>#{c.id}</td>
                 <td>{c.productName || `SP #${c.productId}`}</td>
                 <td>{c.customerName || `KH #${c.customerId}`}</td>
-                <td>{c.startDate ? format(new Date(c.startDate), 'dd/MM/yyyy') : '-'}</td>
                 <td>{c.endDate ? format(new Date(c.endDate), 'dd/MM/yyyy') : '-'}</td>
                 <td><span className={statusColor[c.status] || 'badge-neutral'}>{c.status}</span></td>
-                {canWrite && (
-                  <td className="text-right space-x-1">
+                <td className="text-right whitespace-nowrap space-x-1">
+                  <button type="button" className="btn-ghost btn-sm" title="Chi tiết" onClick={() => setDetail(c)}>
+                    <Eye size={14} />
+                  </button>
+                  {canWrite && (
+                    <>
                     <button className="btn-ghost btn-sm" onClick={() => { setEditId(c.id); setEditStatus(c.status); }}><Pencil size={14} /></button>
                     <button className="btn-ghost btn-sm text-red-600" onClick={() => onDelete(c.id)}><Trash2 size={14} /></button>
-                  </td>
-                )}
+                    </>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>

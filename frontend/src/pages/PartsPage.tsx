@@ -2,8 +2,8 @@ import { FormEvent, useEffect, useState } from 'react';
 import { api, getErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import type { Part } from '../types';
-import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
-import { Alert, Button, Modal } from '../components/ui';
+import { Eye, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { Alert, Button, DetailGrid, DetailItem, Modal } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
 import { SortHeader } from '../components/SortHeader';
 
@@ -29,6 +29,7 @@ export default function PartsPage() {
   const [editing, setEditing] = useState<Part | null>(null);
   const [form, setForm] = useState({ code: '', name: '', description: '', unitPrice: 0, stockQuantity: 0 });
   const [saving, setSaving] = useState(false);
+  const [detail, setDetail] = useState<Part | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [totalPages, setTotalPages] = useState(1);
@@ -205,9 +206,8 @@ export default function PartsPage() {
             <tr>
               <SortHeader label="Mã" column="code" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Tên" column="name" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              <SortHeader label="Đơn giá" column="price" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Tồn kho" column="stock" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              {canWrite && <th className="px-4 py-3 text-right text-xs uppercase tracking-wider">Thao tác</th>}
+              <th className="px-4 py-3 text-right text-xs uppercase tracking-wider">Thao tác</th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -215,23 +215,27 @@ export default function PartsPage() {
               <tr key={p.id} className="hover:bg-slate-50">
                 <td className="px-4 py-3 font-mono text-xs">{p.code}</td>
                 <td className="px-4 py-3 font-medium">{p.name}</td>
-                <td className="px-4 py-3">{Number(p.unitPrice).toLocaleString('vi-VN')} ₫</td>
                 <td className="px-4 py-3">{p.stockQuantity}</td>
-                {canWrite && (
-                  <td className="px-4 py-3 text-right">
+                <td className="px-4 py-3 text-right whitespace-nowrap">
+                  <button type="button" className="btn-ghost btn-sm" onClick={() => setDetail(p)} title="Chi tiết">
+                    <Eye size={14} />
+                  </button>
+                  {canWrite && (
+                    <>
                     <button className="btn-ghost btn-sm" onClick={() => openEdit(p)} title="Sửa">
                       <Pencil size={14} />
                     </button>
                     <button className="btn-ghost btn-sm text-red-600" onClick={() => onDelete(p)} title="Xóa">
                       <Trash2 size={14} />
                     </button>
-                  </td>
-                )}
+                    </>
+                  )}
+                </td>
               </tr>
             ))}
             {items.length === 0 && (
               <tr>
-                <td colSpan={canWrite ? 5 : 4} className="px-4 py-8 text-center text-slate-400">Không có dữ liệu</td>
+                <td colSpan={4} className="px-4 py-8 text-center text-slate-400">Không có dữ liệu</td>
               </tr>
             )}
           </tbody>
@@ -245,6 +249,24 @@ export default function PartsPage() {
           onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
         />
       </div>
+      <Modal
+        open={Boolean(detail)}
+        onClose={() => setDetail(null)}
+        title={detail ? `Chi tiết linh kiện #${detail.id}` : 'Chi tiết linh kiện'}
+        footer={<Button variant="secondary" onClick={() => setDetail(null)}>Đóng</Button>}
+      >
+        {detail && (
+          <DetailGrid>
+            <DetailItem label="Mã">{detail.code}</DetailItem>
+            <DetailItem label="Tên">{detail.name}</DetailItem>
+            <DetailItem label="Tồn kho">{detail.stockQuantity}</DetailItem>
+            <DetailItem label="Đơn giá">{Number(detail.unitPrice).toLocaleString('vi-VN')} ₫</DetailItem>
+            <DetailItem label="Trạng thái">{detail.isActive ? 'Đang hoạt động' : 'Ngừng sử dụng'}</DetailItem>
+            <DetailItem label="Ngày tạo">{new Date(detail.createdAt).toLocaleDateString('vi-VN')}</DetailItem>
+            <DetailItem label="Mô tả" full>{detail.description || 'Chưa có mô tả'}</DetailItem>
+          </DetailGrid>
+        )}
+      </Modal>
     </div>
   );
 }
