@@ -27,6 +27,7 @@ export default function ServiceCentersPage() {
   const [editing, setEditing] = useState<ServiceCenter | null>(null);
   const [form, setForm] = useState({ name: '', address: '', phone: '' });
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [totalPages, setTotalPages] = useState(1);
@@ -98,11 +99,15 @@ export default function ServiceCentersPage() {
 
   const onDelete = async (c: ServiceCenter) => {
     if (!confirm(`Vô hiệu hóa trung tâm "${c.name}"?`)) return;
+    setDeletingId(c.id);
+    setError('');
     try {
       await api.delete(`/api/service-centers/${c.id}`);
       await load();
     } catch (err) {
       setError(getErrorMessage(err));
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -153,7 +158,16 @@ export default function ServiceCentersPage() {
                 {canWrite && (
                   <td className="text-right space-x-1">
                     <button className="btn-ghost btn-sm" onClick={() => openEdit(c)}><Pencil size={14} /></button>
-                    <button className="btn-ghost btn-sm text-red-600" onClick={() => onDelete(c)}><Trash2 size={14} /></button>
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm text-red-600 disabled:opacity-50"
+                      onClick={() => onDelete(c)}
+                      disabled={deletingId === c.id}
+                      title="Vô hiệu hóa trung tâm"
+                      aria-label={`Vô hiệu hóa trung tâm ${c.name}`}
+                    >
+                      <Trash2 size={14} />
+                    </button>
                   </td>
                 )}
               </tr>

@@ -1,9 +1,9 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Warranty.Constants;
 using Warranty.Data;
 using Warranty.Dtos;
-using Warranty.Enums;
 using Warranty.Models;
 
 namespace Warranty.Controllers;
@@ -100,7 +100,7 @@ public sealed class ServiceCentersController(AppDbContext dbContext) : Controlle
 
     /// <summary>Deactivates a service center.</summary>
     [HttpDelete("{id:int}")]
-    [Authorize(Roles = nameof(UserRole.Admin))]
+    [Authorize(Policy = Policies.CanManageServiceCenters)]
     public async Task<IActionResult> Deactivate(int id, CancellationToken cancellationToken)
     {
         var center = await dbContext.ServiceCenters.SingleOrDefaultAsync(c => c.Id == id, cancellationToken);

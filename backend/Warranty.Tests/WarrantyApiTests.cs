@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Warranty.Constants;
 using Warranty.Controllers;
 using Warranty.Data;
 using Warranty.Dtos;
@@ -754,6 +755,31 @@ public sealed class WarrantyApiTests
             Assert.IsType<OkObjectResult>(customerResult.Result).Value);
         var ownCard = Assert.Single(customerCards.Items);
         Assert.Equal(firstCard.Id, ownCard.Id);
+    }
+
+    [Fact]
+    public async Task DeactivateServiceCenter_SoftDeletesCenterAndAllowsManagers()
+    {
+        await using var testDatabase = await TestDatabase.CreateAsync();
+        var center = new ServiceCenter
+        {
+            Name = "Trung tâm bảo hành",
+            Address = "123 Nguyễn Huệ",
+            Phone = "0900000000",
+            IsActive = true
+        };
+        testDatabase.Context.ServiceCenters.Add(center);
+        await testDatabase.Context.SaveChangesAsync();
+
+        var controller = new ServiceCentersController(testDatabase.Context);
+        var result = await controller.Deactivate(center.Id, CancellationToken.None);
+
+        Assert.IsType<NoContentResult>(result);
+        Assert.False((await testDatabase.Context.ServiceCenters.FindAsync(center.Id))!.IsActive);
+
+        var method = typeof(ServiceCentersController).GetMethod(nameof(ServiceCentersController.Deactivate));
+        var authorize = Assert.Single(method!.GetCustomAttributes(typeof(AuthorizeAttribute), true).Cast<AuthorizeAttribute>());
+        Assert.Equal(Policies.CanManageServiceCenters, authorize.Policy);
     }
 
     [Fact]
