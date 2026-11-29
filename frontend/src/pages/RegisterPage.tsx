@@ -2,7 +2,7 @@ import { FormEvent, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Shield, Eye, EyeOff, Check, X } from 'lucide-react';
 import { api, getErrorMessage } from '../api/client';
-import { Button, Input, Alert } from '../components/ui';
+import { Button, Input, Alert, Select } from '../components/ui';
 
 function passwordStrength(pw: string) {
   let score = 0;
@@ -134,16 +134,16 @@ export default function RegisterPage() {
               />
               <div>
                 <label className="label">Giới tính</label>
-                <select
-                  className="input"
+                <Select
                   value={form.gender}
-                  onChange={(e) => setForm({ ...form, gender: e.target.value })}
-                >
-                  <option value="">-- Chọn --</option>
-                  <option value="Male">Nam</option>
-                  <option value="Female">Nữ</option>
-                  <option value="Other">Khác</option>
-                </select>
+                  onValueChange={(value) => setForm({ ...form, gender: value })}
+                  placeholder="-- Chọn --"
+                  options={[
+                    { value: 'Male', label: 'Nam' },
+                    { value: 'Female', label: 'Nữ' },
+                    { value: 'Other', label: 'Khác' },
+                  ]}
+                />
               </div>
             </div>
 

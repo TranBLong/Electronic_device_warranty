@@ -4,7 +4,7 @@ import { useAuthStore } from '../store/authStore';
 import type { User, UserRole } from '../types';
 import { Plus, Pencil, Trash2, Search, Users } from 'lucide-react';
 import { format } from 'date-fns';
-import { Button, Alert, Modal } from '../components/ui';
+import { Button, Alert, Modal, Select } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
 
 function mapUser(d: any): User {
@@ -238,21 +238,17 @@ export default function UsersPage() {
             />
           </div>
           <div className="w-full sm:w-44 shrink-0">
-            <select
-              className="input"
+            <Select
               value={roleFilter}
-              onChange={(e) => {
-                setRoleFilter(e.target.value);
+              onValueChange={(value) => {
+                setRoleFilter(value);
                 setPage(1);
               }}
-            >
-              <option value="">Tất cả vai trò</option>
-              {roles.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
+              options={[
+                { value: '', label: 'Tất cả vai trò' },
+                ...roles.map((role) => ({ value: role, label: role })),
+              ]}
+            />
           </div>
           <div className="shrink-0">
             <Button variant="secondary" className="w-full sm:w-auto" onClick={searchNow} disabled={loading}>
@@ -400,31 +396,25 @@ export default function UsersPage() {
               </div>
               <div>
                 <label className="label">Giới tính</label>
-                <select
-                  className="input"
+                <Select
                   value={form.gender}
-                  onChange={(e) => setForm({ ...form, gender: e.target.value })}
-                >
-                  <option value="">-- Chọn --</option>
-                  <option value="Male">Nam</option>
-                  <option value="Female">Nữ</option>
-                  <option value="Other">Khác</option>
-                </select>
+                  onValueChange={(value) => setForm({ ...form, gender: value })}
+                  placeholder="-- Chọn --"
+                  options={[
+                    { value: 'Male', label: 'Nam' },
+                    { value: 'Female', label: 'Nữ' },
+                    { value: 'Other', label: 'Khác' },
+                  ]}
+                />
               </div>
             </div>
             <div>
               <label className="label">Vai trò</label>
-              <select
-                className="input"
+              <Select
                 value={form.role}
-                onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })}
-              >
-                {roles.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
+                onValueChange={(value) => setForm({ ...form, role: value as UserRole })}
+                options={roles.map((role) => ({ value: role, label: role }))}
+              />
             </div>
             <label className="flex items-center gap-2 text-sm">
               <input

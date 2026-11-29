@@ -2,9 +2,9 @@ import { FormEvent, useEffect, useState } from 'react';
 import { api, getErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import type { RepairRequest, WarrantyCard, User, RepairRequestStatus, RepairPartLine, Part } from '../types';
-import { Plus, Pencil, Trash2 } from 'lucide-react';
+import { Plus, Pencil, Trash2, Eye } from 'lucide-react';
 import { format } from 'date-fns';
-import { Button, Alert, PageHeader, EmptyState, Select, TextArea, Input } from '../components/ui';
+import { Button, Alert, PageHeader, EmptyState, Select, TextArea, Input, Modal } from '../components/ui';
 import { SortHeader } from '../components/SortHeader';
 import { Pagination, parsePaged } from '../components/Pagination';
 
@@ -57,6 +57,7 @@ export default function RepairRequestsPage() {
   const [techId, setTechId] = useState(0);
   const [editId, setEditId] = useState<number | null>(null);
   const [editDesc, setEditDesc] = useState('');
+  const [editTechId, setEditTechId] = useState(0);
   const [partsFor, setPartsFor] = useState<number | null>(null);
   const [partLines, setPartLines] = useState<RepairPartLine[]>([]);
   const [allParts, setAllParts] = useState<Part[]>([]);
@@ -70,6 +71,7 @@ export default function RepairRequestsPage() {
   const [keyword, setKeyword] = useState('');
   const [appliedKeyword, setAppliedKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [viewDesc, setViewDesc] = useState<RepairRequest | null>(null);
 
   const load = async (p = page, size = pageSize) => {
     try {
@@ -171,7 +173,13 @@ export default function RepairRequestsPage() {
     setError('');
     try {
       await api.put(`/api/repair-requests/${editId}`, { description: editDesc });
+      if (canAssign && editTechId) {
+        await api.put(`/api/repair-requests/${editId}/technician`, {
+          technicianId: editTechId,
+        });
+      }
       setEditId(null);
+      setEditTechId(0);
       await load();
     } catch (err) {
       setError(getErrorMessage(err));
@@ -248,7 +256,6 @@ export default function RepairRequestsPage() {
     if (hasRole('Technician') && Number(r.technicianId) === Number(user?.id)) return true;
     return false;
   };
-
   return (
     <div className="space-y-4">
       <PageHeader
@@ -264,7 +271,7 @@ export default function RepairRequestsPage() {
           <Select
             label="Phiếu bảo hành"
             value={form.warrantyCardId}
-            onChange={(e) => setForm({ ...form, warrantyCardId: +e.target.value })}
+            onValueChange={(value) => setForm({ ...form, warrantyCardId: +value })}
             placeholder="-- Chọn --"
             options={cards.filter((c) => c.status === 'Active').map((c) => ({
               value: c.id,
@@ -287,22 +294,42 @@ export default function RepairRequestsPage() {
             <Select
               label={`Gán kỹ thuật viên cho #${assignId}`}
               value={techId}
-              onChange={(e) => setTechId(+e.target.value)}
+              onValueChange={(value) => setTechId(+value)}
               placeholder="-- Chọn --"
               options={technicians.map((t) => ({ value: t.id, label: t.fullName }))}
             />
           </div>
           <Button onClick={onAssign}>Gán</Button>
-          <Button variant="secondary" onClick={() => setAssignId(null)}>Hủy</Button>
+          <Button variant="secondary" onClick={() => {
+            setAssignId(null);
+            setTechId(0);
+          }}>Hủy</Button>
         </div>
       )}
 
       {editId && (
         <div className="card p-4 space-y-3">
           <TextArea label={`Sửa mô tả #${editId}`} value={editDesc} onChange={(e) => setEditDesc(e.target.value)} />
+          {canAssign && (
+            <div>
+              <Select
+                label="Kỹ thuật viên"
+                value={editTechId}
+                onValueChange={(value) => setEditTechId(+value)}
+                placeholder="-- Chọn / giữ nguyên --"
+                options={technicians.map((t) => ({
+                  value: t.id,
+                  label: t.fullName,
+                }))}
+              />
+            </div>
+          )}
           <div className="flex gap-2">
             <Button onClick={onSaveEdit}>Lưu</Button>
-            <Button variant="secondary" onClick={() => setEditId(null)}>Hủy</Button>
+            <Button variant="secondary" onClick={() => {
+              setEditId(null);
+              setEditTechId(0);
+            }}>Hủy</Button>
           </div>
         </div>
       )}
@@ -327,7 +354,7 @@ export default function RepairRequestsPage() {
             <Select
               label="Trạng thái"
               value={statusFilter}
-              onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
+              onValueChange={(value) => { setStatusFilter(value); setPage(1); }}
               options={[
                 { value: '', label: 'Tất cả' },
                 ...statuses.map((status) => ({ value: status, label: status })),
@@ -358,30 +385,50 @@ export default function RepairRequestsPage() {
               <tr key={r.id}>
                 <td className="font-medium">#{r.id}</td>
                 <td>{r.customerName || `#${r.customerId}`}</td>
-                <td className="max-w-xs truncate" title={r.description}>{r.description}</td>
+                <td className="w-[260px] max-w-[260px] align-top">
+                  <p className="line-clamp-2 break-words text-sm leading-5" title={r.description}>
+                    {r.description}
+                  </p>
+                  {r.description && r.description.length > 55 && (
+                    <button
+                      type="button"
+                      className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-700 hover:underline"
+                      onClick={() => setViewDesc(r)}
+                    >
+                      <Eye size={12} />
+                      Xem
+                    </button>
+                  )}
+                </td>
                 <td><span className={statusColor[r.status] || 'badge-neutral'}>{r.status}</span></td>
                 <td>{r.technicianName || <span className="text-slate-400">Chưa gán</span>}</td>
                 <td className="text-xs text-slate-500">{r.createdAt ? format(new Date(r.createdAt), 'dd/MM/yyyy HH:mm') : ''}</td>
-                <td className="text-right">
-                  <div className="inline-flex flex-wrap gap-1 justify-end">
+                <td className="w-[330px] whitespace-nowrap text-right align-middle">
+                  <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
                     {canAssign && !r.technicianId && r.status === 'Received' && (
-                      <Button size="sm" variant="secondary" onClick={() => setAssignId(r.id)}>Gán KT</Button>
+                      <Button size="sm" variant="secondary" onClick={() => {
+                        setAssignId(r.id);
+                        setTechId(0);
+                      }}>Gán KT</Button>
                     )}
                     {canChangeStatus(r) && (
-                      <select
-                        className="input text-xs py-1 w-auto"
-                        value={r.status}
-                        onChange={(e) => onStatus(r.id, e.target.value as RepairRequestStatus)}
-                      >
-                        {statuses.map((s) => (
-                          <option key={s} value={s}>{s}</option>
-                        ))}
-                      </select>
+                      <div className="w-[112px] shrink-0">
+                        <Select
+                          className="h-[34px] text-xs py-1"
+                          value={r.status}
+                          onValueChange={(value) => onStatus(r.id, value as RepairRequestStatus)}
+                          options={statuses.map((status) => ({ value: status, label: status }))}
+                        />
+                      </div>
                     )}
                     <Button size="sm" variant="ghost" onClick={() => openParts(r.id)}>Linh kiện</Button>
                     {canEdit && (
                       <>
-                        <button className="btn-ghost btn-sm" onClick={() => { setEditId(r.id); setEditDesc(r.description); }} title="Sửa">
+                        <button className="btn-ghost btn-sm" onClick={() => {
+                          setEditId(r.id);
+                          setEditDesc(r.description);
+                          setEditTechId(r.technicianId ? Number(r.technicianId) : 0);
+                        }} title="Sửa">
                           <Pencil size={14} />
                         </button>
                         <button className="btn-ghost btn-sm text-red-600" onClick={() => onCancel(r.id)} title="Hủy">
@@ -405,6 +452,21 @@ export default function RepairRequestsPage() {
           onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
         />
       </div>
+
+      <Modal
+        open={Boolean(viewDesc)}
+        onClose={() => setViewDesc(null)}
+        title={viewDesc ? `Mô tả yêu cầu #${viewDesc.id}` : 'Mô tả yêu cầu'}
+        footer={
+          <Button variant="secondary" onClick={() => setViewDesc(null)}>
+            Đóng
+          </Button>
+        }
+      >
+        <p className="max-h-[60vh] overflow-y-auto whitespace-pre-wrap break-words text-sm leading-6 text-slate-700">
+          {viewDesc?.description || 'Không có mô tả'}
+        </p>
+      </Modal>
 
       {partsFor && (
         <div className="card p-4 space-y-3">
@@ -430,12 +492,15 @@ export default function RepairRequestsPage() {
             <div className="flex flex-wrap gap-2 items-end">
               <div className="flex-1 min-w-[180px]">
                 <label className="label">Linh kiện</label>
-                <select className="input" value={partForm.partId} onChange={(e) => setPartForm({ ...partForm, partId: +e.target.value })}>
-                  <option value={0}>-- Chọn --</option>
-                  {allParts.map((p) => (
-                    <option key={p.id} value={p.id}>{p.code} — {p.name} (tồn {p.stockQuantity})</option>
-                  ))}
-                </select>
+                <Select
+                  value={partForm.partId}
+                  placeholder="-- Chọn --"
+                  onValueChange={(value) => setPartForm({ ...partForm, partId: +value })}
+                  options={allParts.map((part) => ({
+                    value: part.id,
+                    label: `${part.code} — ${part.name} (tồn ${part.stockQuantity})`,
+                  }))}
+                />
               </div>
               <div className="w-24">
                 <label className="label">SL</label>

@@ -3,7 +3,7 @@ import { api, getErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import type { Product } from '../types';
 import { Plus, Pencil, Trash2, Search, Package } from 'lucide-react';
-import { Button, Input, Alert, Modal, EmptyState } from '../components/ui';
+import { Button, Input, Alert, Modal, EmptyState, Select } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
 
 function mapProduct(d: any): Product {
@@ -317,18 +317,12 @@ export default function ProductsPage() {
           />
           <div>
             <label className="label">Danh mục</label>
-            <select
-              className="input"
+            <Select
               value={form.categoryId}
-              onChange={(e) => setForm({ ...form, categoryId: +e.target.value })}
-            >
-              <option value={0}>— Không chọn —</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+              onValueChange={(value) => setForm({ ...form, categoryId: +value })}
+              placeholder="— Không chọn —"
+              options={categories.map((category) => ({ value: category.id, label: category.name }))}
+            />
           </div>
         </form>
       </Modal>

@@ -168,10 +168,10 @@ export default function WarrantyCardsPage() {
       {showForm && (
         <form onSubmit={onCreate} className="card p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
           <Select label="Sản phẩm" value={form.productId} required placeholder="-- Chọn --"
-            onChange={(e) => setForm({ ...form, productId: +e.target.value })}
+            onValueChange={(value) => setForm({ ...form, productId: +value })}
             options={products.map((p) => ({ value: p.id, label: `${p.name} (${p.serialNumber})` }))} />
           <Select label="Khách hàng" value={form.customerId} required placeholder="-- Chọn --"
-            onChange={(e) => setForm({ ...form, customerId: +e.target.value })}
+            onValueChange={(value) => setForm({ ...form, customerId: +value })}
             options={customers.map((c) => ({ value: c.id, label: `${c.fullName} (${c.email})` }))} />
           <Input label="Ngày bắt đầu" type="date" value={form.startDate}
             onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
@@ -185,7 +185,7 @@ export default function WarrantyCardsPage() {
       {editId && canWrite && (
         <div className="card p-4 flex flex-wrap items-end gap-3">
           <Select label={`Cập nhật trạng thái #${editId}`} value={editStatus}
-            onChange={(e) => setEditStatus(e.target.value)}
+            onValueChange={setEditStatus}
             options={[
               { value: 'Active', label: 'Active' },
               { value: 'Expired', label: 'Expired' },
@@ -216,7 +216,7 @@ export default function WarrantyCardsPage() {
             <Select
               label="Trạng thái"
               value={statusFilter}
-              onChange={(e) => { setStatusFilter(e.target.value); setPage(1); }}
+              onValueChange={(value) => { setStatusFilter(value); setPage(1); }}
               options={[
                 { value: '', label: 'Tất cả' },
                 { value: 'Active', label: 'Active' },

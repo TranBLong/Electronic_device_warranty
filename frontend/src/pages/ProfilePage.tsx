@@ -3,6 +3,7 @@ import { api, getErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import type { Gender } from '../types';
 import { UserCircle, Lock, Shield, Camera, Trash2 } from 'lucide-react';
+import { Select } from '../components/ui';
 
 export default function ProfilePage() {
   const { user, fetchMe } = useAuthStore();
@@ -223,16 +224,16 @@ export default function ProfilePage() {
           </div>
           <div>
             <label className="label">Giới tính</label>
-            <select
-              className="input"
+            <Select
               value={form.gender}
-              onChange={(e) => setForm({ ...form, gender: e.target.value as Gender | '' })}
-            >
-              <option value="">-- Chọn --</option>
-              <option value="Male">Nam</option>
-              <option value="Female">Nữ</option>
-              <option value="Other">Khác</option>
-            </select>
+              onValueChange={(value) => setForm({ ...form, gender: value as Gender | '' })}
+              placeholder="-- Chọn --"
+              options={[
+                { value: 'Male', label: 'Nam' },
+                { value: 'Female', label: 'Nữ' },
+                { value: 'Other', label: 'Khác' },
+              ]}
+            />
           </div>
         </div>
         <button type="submit" className="btn-primary" disabled={loading}>

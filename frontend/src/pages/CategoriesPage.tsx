@@ -164,10 +164,10 @@ export default function CategoriesPage() {
             <option value="createdAt">Ngày tạo</option>
             <option value="id">ID</option>
           </select>
+          <button className="btn-secondary w-full sm:w-auto shrink-0" onClick={toggleSortDirection}>
+            {sortDir === 'asc' ? 'Tăng dần' : 'Giảm dần'}
+          </button>
         </div>
-        <button className="btn-secondary" onClick={toggleSortDirection}>
-          {sortDir === 'asc' ? 'Tăng dần' : 'Giảm dần'}
-        </button>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
