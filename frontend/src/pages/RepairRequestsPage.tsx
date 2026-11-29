@@ -73,9 +73,59 @@ export default function RepairRequestsPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [viewDesc, setViewDesc] = useState<RepairRequest | null>(null);
 
+  const loadAllCards = async () => {
+    const allCards: WarrantyCard[] = [];
+    let cardPage = 1;
+    let cardTotalPages = 1;
+    do {
+      const { data } = await api.get('/api/warranty-cards', {
+        params: { pageNumber: cardPage, pageSize: 100 },
+      });
+      const parsed = parsePaged(data, (d: any) => ({
+        id: d.id ?? d.Id,
+        productId: d.productId ?? d.ProductId,
+        customerId: d.customerId ?? d.CustomerId,
+        status: d.status ?? d.Status,
+        startDate: d.startDate ?? d.StartDate,
+        endDate: d.endDate ?? d.EndDate,
+        productName: d.productName ?? d.ProductName,
+        productSerial: d.serialNumber ?? d.SerialNumber,
+      }));
+      allCards.push(...parsed.items);
+      cardTotalPages = parsed.totalPages;
+      cardPage += 1;
+    } while (cardPage <= cardTotalPages);
+    setCards(allCards);
+  };
+
+  const loadAllParts = async () => {
+    const allParts: Part[] = [];
+    let partPage = 1;
+    let partTotalPages = 1;
+    do {
+      const { data } = await api.get('/api/parts', {
+        params: { pageNumber: partPage, pageSize: 100 },
+      });
+      const parsed = parsePaged(data, (d: any) => ({
+        id: d.id ?? d.Id,
+        code: d.code ?? d.Code,
+        name: d.name ?? d.Name,
+        description: d.description ?? d.Description,
+        unitPrice: d.unitPrice ?? d.UnitPrice,
+        stockQuantity: d.stockQuantity ?? d.StockQuantity,
+        isActive: d.isActive ?? d.IsActive,
+        createdAt: d.createdAt ?? d.CreatedAt,
+      }));
+      allParts.push(...parsed.items);
+      partTotalPages = parsed.totalPages;
+      partPage += 1;
+    } while (partPage <= partTotalPages);
+    setAllParts(allParts);
+  };
+
   const load = async (p = page, size = pageSize) => {
     try {
-      const [reqRes, cardRes] = await Promise.all([
+      const [reqRes] = await Promise.all([
         api.get('/api/repair-requests', {
           params: {
             pageNumber: p,
@@ -86,7 +136,6 @@ export default function RepairRequestsPage() {
             sortDir,
           },
         }),
-        api.get('/api/warranty-cards', { params: { pageNumber: 1, pageSize: 100 } }),
       ]);
       const parsed = parsePaged(reqRes.data, mapReq);
       setItems(parsed.items);
@@ -94,15 +143,7 @@ export default function RepairRequestsPage() {
       setPageSize(parsed.pageSize);
       setTotalPages(parsed.totalPages);
       setTotalCount(parsed.totalCount);
-      setCards(parsePaged(cardRes.data, (d: any) => ({
-          id: d.id ?? d.Id,
-          productId: d.productId ?? d.ProductId,
-          customerId: d.customerId ?? d.CustomerId,
-          status: d.status ?? d.Status,
-          startDate: d.startDate ?? d.StartDate,
-          endDate: d.endDate ?? d.EndDate,
-          productName: d.productName ?? d.ProductName,
-        })).items);
+      await loadAllCards();
       if (canAssign) {
         try {
           const techRes = await api.get('/api/users/technicians');
@@ -203,10 +244,10 @@ export default function RepairRequestsPage() {
     setPartsFor(id);
     setError('');
     try {
-      const [lines, parts] = await Promise.all([
+      const [lines] = await Promise.all([
         api.get(`/api/repair-requests/${id}/parts`),
-        api.get('/api/parts', { params: { pageNumber: 1, pageSize: 100 } }),
       ]);
+      await loadAllParts();
       setPartLines((Array.isArray(lines.data) ? lines.data : []).map((d: any) => ({
         id: d.id ?? d.Id,
         partId: d.partId ?? d.PartId,
@@ -217,15 +258,6 @@ export default function RepairRequestsPage() {
         lineTotal: d.lineTotal ?? d.LineTotal,
         addedAt: d.addedAt ?? d.AddedAt,
       })));
-      setAllParts(parsePaged(parts.data, (d: any) => ({
-        id: d.id ?? d.Id,
-        code: d.code ?? d.Code,
-        name: d.name ?? d.Name,
-        unitPrice: d.unitPrice ?? d.UnitPrice,
-        stockQuantity: d.stockQuantity ?? d.StockQuantity,
-        isActive: d.isActive ?? d.IsActive,
-        createdAt: d.createdAt ?? d.CreatedAt,
-      })).items);
     } catch (err) {
       setError(getErrorMessage(err));
     }
@@ -257,12 +289,19 @@ export default function RepairRequestsPage() {
     if (hasRole('Technician') && Number(r.technicianId) === Number(user?.id)) return true;
     return false;
   };
+
+  const openCreate = () => {
+    setForm({ warrantyCardId: 0, description: '' });
+    setShowForm(true);
+    void loadAllCards();
+  };
+
   return (
     <div className="space-y-4">
       <PageHeader
         title="Yêu cầu sửa chữa"
         subtitle="Theo dõi và cập nhật tiến độ sửa chữa"
-        actions={canCreate ? <Button icon={<Plus size={16} />} onClick={() => setShowForm(true)}>Tạo yêu cầu</Button> : undefined}
+        actions={canCreate ? <Button icon={<Plus size={16} />} onClick={openCreate}>Tạo yêu cầu</Button> : undefined}
       />
 
       {error && <Alert type="error">{error}</Alert>}

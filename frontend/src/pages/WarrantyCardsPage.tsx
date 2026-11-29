@@ -77,13 +77,17 @@ export default function WarrantyCardsPage() {
     load(page, pageSize);
   }, [page, pageSize, sortBy, sortDir, appliedKeyword, statusFilter]);
 
-  useEffect(() => {
-    const loadOptions = async () => {
-      try {
+  const loadOptions = async () => {
+    try {
+      const allProducts: Product[] = [];
+      let productPage = 1;
+      let productTotalPages = 1;
+
+      do {
         const { data } = await api.get('/api/products', {
-          params: { pageNumber: 1, pageSize: 100 },
+          params: { pageNumber: productPage, pageSize: 100 },
         });
-        setProducts(parsePaged(data, (d: any) => ({
+        const parsed = parsePaged(data, (d: any) => ({
           id: d.id ?? d.Id,
           name: d.name ?? d.Name,
           brand: d.brand ?? d.Brand,
@@ -91,25 +95,32 @@ export default function WarrantyCardsPage() {
           serialNumber: d.serialNumber ?? d.SerialNumber,
           warrantyMonths: d.warrantyMonths ?? d.WarrantyMonths,
           createdAt: d.createdAt ?? d.CreatedAt,
-        })).items);
+        }));
+        allProducts.push(...parsed.items);
+        productTotalPages = parsed.totalPages;
+        productPage += 1;
+      } while (productPage <= productTotalPages);
+      setProducts(allProducts);
 
-        if (canWrite) {
-          try {
-            const custRes = await api.get('/api/users/customers');
-            setCustomers(parsePaged(custRes.data, (d: any) => ({
-              id: d.id ?? d.Id,
-              fullName: d.fullName ?? d.FullName,
-              email: d.email ?? d.Email,
-              role: d.role ?? d.Role,
-              isActive: d.isActive ?? d.IsActive,
-              createdAt: d.createdAt ?? d.CreatedAt,
-            })).items);
-          } catch { /* */ }
-        }
-      } catch (err) {
-        setError(getErrorMessage(err));
+      if (canWrite) {
+        try {
+          const custRes = await api.get('/api/users/customers');
+          setCustomers(parsePaged(custRes.data, (d: any) => ({
+            id: d.id ?? d.Id,
+            fullName: d.fullName ?? d.FullName,
+            email: d.email ?? d.Email,
+            role: d.role ?? d.Role,
+            isActive: d.isActive ?? d.IsActive,
+            createdAt: d.createdAt ?? d.CreatedAt,
+          })).items);
+        } catch { /* */ }
       }
-    };
+    } catch (err) {
+      setError(getErrorMessage(err));
+    }
+  };
+
+  useEffect(() => {
     loadOptions();
   }, [canWrite]);
 
@@ -158,10 +169,16 @@ export default function WarrantyCardsPage() {
     }
   };
 
+  const openCreate = () => {
+    setForm({ productId: 0, customerId: 0, startDate: '' });
+    setShowForm(true);
+    void loadOptions();
+  };
+
   return (
     <div className="space-y-4">
       <PageHeader title="Phiếu bảo hành" subtitle="Quản lý thời hạn bảo hành thiết bị"
-        actions={canWrite ? <Button icon={<Plus size={16} />} onClick={() => setShowForm(true)}>Tạo phiếu BH</Button> : undefined} />
+        actions={canWrite ? <Button icon={<Plus size={16} />} onClick={openCreate}>Tạo phiếu BH</Button> : undefined} />
 
       {error && <Alert type="error">{error}</Alert>}
 
