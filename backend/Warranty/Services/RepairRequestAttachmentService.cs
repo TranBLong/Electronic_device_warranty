@@ -1,4 +1,6 @@
 using Microsoft.Extensions.Options;
+using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
 using Warranty.Data;
 using Warranty.Models;
 using Warranty.Options;
@@ -17,6 +19,21 @@ public sealed class RepairRequestAttachmentService(
         int repairRequestId, int uploadedById, IFormFile file, CancellationToken ct = default)
     {
         await ValidateAsync(file, ct);
+        var incomingHash = await ComputeSha256Async(file, ct);
+        var existingAttachments = await dbContext.RepairRequestAttachments
+            .Where(attachment => attachment.RepairRequestId == repairRequestId)
+            .ToListAsync(ct);
+        foreach (var existing in existingAttachments)
+        {
+            if (existing.FileSize != file.Length) continue;
+            var existingPath = GetPhysicalPath(existing.FilePath);
+            if (!File.Exists(existingPath)) continue;
+            await using var existingStream = File.OpenRead(existingPath);
+            var existingHash = await ComputeSha256Async(existingStream, ct);
+            if (CryptographicOperations.FixedTimeEquals(incomingHash, existingHash))
+                throw new FileValidationException($"Tệp '{file.FileName}' đã tồn tại trong yêu cầu sửa chữa.");
+        }
+
         var root = GetRootPath();
         var folder = Path.Combine(root, "repair-requests", repairRequestId.ToString());
         Directory.CreateDirectory(folder);
@@ -60,9 +77,39 @@ public sealed class RepairRequestAttachmentService(
         return fullPath;
     }
 
+    public void DeleteIfExists(string relativePath)
+    {
+        try
+        {
+            Delete(relativePath);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning(exception, "Could not delete attachment file {RelativePath}", relativePath);
+        }
+    }
+
+    public void Delete(string relativePath)
+    {
+        var physicalPath = GetPhysicalPath(relativePath);
+        if (File.Exists(physicalPath))
+            File.Delete(physicalPath);
+    }
+
     private string GetRootPath() => Path.GetFullPath(Path.IsPathRooted(_options.RootPath)
         ? _options.RootPath
         : Path.Combine(env.ContentRootPath, _options.RootPath));
+
+    private static async Task<byte[]> ComputeSha256Async(IFormFile file, CancellationToken cancellationToken)
+    {
+        await using var stream = file.OpenReadStream();
+        return await ComputeSha256Async(stream, cancellationToken);
+    }
+
+    private static async Task<byte[]> ComputeSha256Async(Stream stream, CancellationToken cancellationToken)
+    {
+        return await SHA256.HashDataAsync(stream, cancellationToken);
+    }
 
     private async Task ValidateAsync(IFormFile file, CancellationToken cancellationToken)
     {

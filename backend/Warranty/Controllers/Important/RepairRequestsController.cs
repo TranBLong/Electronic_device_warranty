@@ -288,9 +288,9 @@ public sealed class RepairRequestsController(
     /// <summary>Uploads an attachment to a repair request.</summary>
     [HttpPost("{id:int}/attachments")]
     [Consumes("multipart/form-data")]
-    public async Task<ActionResult<RepairRequestAttachmentResponse>> UploadAttachment(
+    public async Task<ActionResult<IReadOnlyList<RepairRequestAttachmentResponse>>> UploadAttachment(
         int id,
-        [FromForm] IFormFile file,
+        [FromForm] IFormFile[] files,
         CancellationToken cancellationToken)
     {
         var request = await GetRequestQuery()
@@ -298,14 +298,25 @@ public sealed class RepairRequestsController(
         if (request is null) return NotFound();
         if (!CanView(request)) return Forbid();
         if (!User.TryGetUserId(out var uploadedById)) return Unauthorized();
+        if (files is null || files.Length == 0)
+            return BadRequest(new ProblemDetails { Title = "No attachment files were provided." });
 
-        RepairRequestAttachment attachment;
+        var attachments = new List<RepairRequestAttachment>();
         try
         {
-            attachment = await attachmentService.SaveAsync(id, uploadedById, file, cancellationToken);
+            foreach (var file in files)
+            {
+                attachments.Add(await attachmentService.SaveAsync(id, uploadedById, file, cancellationToken));
+            }
         }
         catch (FileValidationException exception)
         {
+            foreach (var saved in attachments)
+            {
+                attachmentService.DeleteIfExists(saved.FilePath);
+                dbContext.RepairRequestAttachments.Remove(saved);
+            }
+            await dbContext.SaveChangesAsync(cancellationToken);
             return BadRequest(new ProblemDetails
             {
                 Title = "Attachment file is invalid.",
@@ -314,7 +325,7 @@ public sealed class RepairRequestsController(
             });
         }
 
-        return CreatedAtAction(nameof(GetAttachments), new { id }, ToAttachmentResponse(attachment));
+        return Ok(attachments.Select(ToAttachmentResponse).ToList());
     }
 
     /// <summary>Lists attachments for a repair request.</summary>
@@ -357,6 +368,35 @@ public sealed class RepairRequestsController(
         var physicalPath = attachmentService.GetPhysicalPath(attachment.FilePath);
         if (!System.IO.File.Exists(physicalPath)) return NotFound();
         return PhysicalFile(physicalPath, attachment.ContentType, attachment.FileName);
+    }
+
+    /// <summary>Deletes an attachment uploaded by the current user or a manager.</summary>
+    [HttpDelete("{id:int}/attachments/{attachmentId:int}")]
+    public async Task<IActionResult> DeleteAttachment(
+        int id,
+        int attachmentId,
+        CancellationToken cancellationToken)
+    {
+        var request = await GetRequestQuery()
+            .SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
+        if (request is null) return NotFound();
+        if (!CanView(request)) return Forbid();
+        if (!User.TryGetUserId(out var userId)) return Unauthorized();
+
+        var attachment = await dbContext.RepairRequestAttachments
+            .SingleOrDefaultAsync(
+                candidate => candidate.Id == attachmentId && candidate.RepairRequestId == id,
+                cancellationToken);
+        if (attachment is null) return NotFound();
+
+        var canDeleteAnyAttachment = User.IsInAnyRole(
+            nameof(UserRole.Admin), nameof(UserRole.Manager), nameof(UserRole.Receptionist));
+        if (!canDeleteAnyAttachment && attachment.UploadedById != userId) return Forbid();
+
+        attachmentService.Delete(attachment.FilePath);
+        dbContext.RepairRequestAttachments.Remove(attachment);
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return NoContent();
     }
 
     private bool CanView(RepairRequest request)

@@ -1,4 +1,4 @@
-import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
+import { ChangeEvent, DragEvent, FormEvent, useEffect, useState } from 'react';
 import { api, getErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import type { RepairRequest, WarrantyCard, User, RepairRequestStatus, RepairPartLine, Part, RepairRequestAttachment } from '../types';
@@ -78,6 +78,7 @@ export default function RepairRequestsPage() {
   const [attachmentUploading, setAttachmentUploading] = useState(false);
   const [attachmentReload, setAttachmentReload] = useState(0);
   const [attachmentError, setAttachmentError] = useState('');
+  const [deletingAttachmentId, setDeletingAttachmentId] = useState<number | null>(null);
   const [previewUrls, setPreviewUrls] = useState<Record<number, string>>({});
 
   const loadAllCards = async () => {
@@ -313,22 +314,33 @@ export default function RepairRequestsPage() {
 
   const onUploadAttachment = async (event: ChangeEvent<HTMLInputElement>) => {
     const input = event.currentTarget;
-    const file = input.files?.[0];
-    if (!file || attachmentRequestId === null) return;
+    const files = input.files ? Array.from(input.files) : [];
+    if (files.length === 0 || attachmentRequestId === null) return;
+    await uploadAttachments(files);
+    input.value = '';
+  };
 
+  const uploadAttachments = async (files: File[]) => {
+    if (attachmentRequestId === null || files.length === 0) return;
     setAttachmentError('');
     setAttachmentUploading(true);
     try {
       const body = new FormData();
-      body.append('file', file);
-      await api.post(`/api/repair-requests/${attachmentRequestId}/attachments`, body);
+      files.forEach((file) => body.append('files', file));
+      await api.post(`/api/repair-requests/${attachmentRequestId}/attachments`, body, {
+        headers: { 'Content-Type': undefined },
+      });
       setAttachmentReload((version) => version + 1);
     } catch (err) {
       setAttachmentError(getErrorMessage(err));
     } finally {
       setAttachmentUploading(false);
-      input.value = '';
     }
+  };
+
+  const onDropAttachments = async (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    await uploadAttachments(Array.from(event.dataTransfer.files));
   };
 
   const downloadAttachment = async (attachment: RepairRequestAttachment) => {
@@ -347,6 +359,21 @@ export default function RepairRequestsPage() {
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
       setAttachmentError(getErrorMessage(err));
+    }
+  };
+
+  const deleteAttachment = async (attachment: RepairRequestAttachment) => {
+    if (attachmentRequestId === null) return;
+    if (!confirm(`Xóa tệp "${attachment.fileName}"?`)) return;
+    setAttachmentError('');
+    setDeletingAttachmentId(attachment.id);
+    try {
+      await api.delete(`/api/repair-requests/${attachmentRequestId}/attachments/${attachment.id}`);
+      setAttachmentReload((version) => version + 1);
+    } catch (err) {
+      setAttachmentError(getErrorMessage(err));
+    } finally {
+      setDeletingAttachmentId(null);
     }
   };
 
@@ -666,17 +693,24 @@ export default function RepairRequestsPage() {
         open={attachmentRequestId !== null}
         onClose={() => setAttachmentRequestId(null)}
         title={`Ảnh / tệp lỗi${attachmentRequestId !== null ? ` — yêu cầu #${attachmentRequestId}` : ''}`}
+        panelClassName="max-w-2xl max-h-[calc(100vh-2rem)] overflow-y-auto"
         footer={<Button type="button" variant="secondary" onClick={() => setAttachmentRequestId(null)}>Đóng</Button>}
       >
         {attachmentError && <div className="mb-3"><Alert type="error">{attachmentError}</Alert></div>}
-        <div className="mb-4">
+        <div
+          className="mb-4 rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-4 text-center"
+          onDragOver={(event) => event.preventDefault()}
+          onDrop={onDropAttachments}
+        >
           <label className="label" htmlFor="repair-attachment">
-            Tải ảnh hoặc PDF (JPG, PNG, WebP, GIF, PDF; tối đa 10 MB)
+            Chọn nhiều ảnh hoặc tệp PDF, hoặc kéo thả vào đây
           </label>
+          <p className="mb-2 text-xs text-slate-500">JPG, PNG, WebP, GIF, PDF; mỗi tệp tối đa 10 MB</p>
           <input
             id="repair-attachment"
             className="input"
             type="file"
+            multiple
             accept="image/jpeg,image/png,image/webp,image/gif,application/pdf"
             disabled={attachmentLoading || attachmentUploading}
             onChange={onUploadAttachment}
@@ -707,15 +741,29 @@ export default function RepairRequestsPage() {
                 )}
                 <div className="flex items-center justify-between gap-2 p-2 text-xs">
                   <span className="truncate" title={attachment.fileName}>{attachment.fileName}</span>
-                  <button
-                    type="button"
-                    className="shrink-0 text-indigo-600 hover:text-indigo-800"
-                    title="Tải xuống"
-                    aria-label={`Tải xuống ${attachment.fileName}`}
-                    onClick={() => downloadAttachment(attachment)}
-                  >
-                    <Download size={14} />
-                  </button>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      className="text-indigo-600 hover:text-indigo-800"
+                      title="Tải xuống"
+                      aria-label={`Tải xuống ${attachment.fileName}`}
+                      onClick={() => downloadAttachment(attachment)}
+                    >
+                      <Download size={14} />
+                    </button>
+                    {(hasRole('Admin', 'Manager', 'Receptionist') || attachment.uploadedById === user?.id) && (
+                      <button
+                        type="button"
+                        className="text-red-600 hover:text-red-800 disabled:opacity-50"
+                        title="Xóa tệp"
+                        aria-label={`Xóa ${attachment.fileName}`}
+                        disabled={deletingAttachmentId === attachment.id}
+                        onClick={() => deleteAttachment(attachment)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             );
