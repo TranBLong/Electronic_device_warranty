@@ -4,7 +4,7 @@ import { useAuthStore } from '../store/authStore';
 import type { WarrantyCard, Product, User } from '../types';
 import { Plus, Pencil, Trash2 } from 'lucide-react';
 import { format } from 'date-fns';
-import { Button, Alert, PageHeader, EmptyState, Select, Input } from '../components/ui';
+import { Button, Alert, PageHeader, EmptyState, Select, Input, Modal } from '../components/ui';
 import { SortHeader } from '../components/SortHeader';
 import { Pagination, parsePaged } from '../components/Pagination';
 
@@ -161,12 +161,22 @@ export default function WarrantyCardsPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Phiếu bảo hành" subtitle="Quản lý thời hạn bảo hành thiết bị"
-        actions={canWrite ? <Button icon={<Plus size={16} />} onClick={() => setShowForm(!showForm)}>Tạo phiếu BH</Button> : undefined} />
+        actions={canWrite ? <Button icon={<Plus size={16} />} onClick={() => setShowForm(true)}>Tạo phiếu BH</Button> : undefined} />
 
       {error && <Alert type="error">{error}</Alert>}
 
-      {showForm && (
-        <form onSubmit={onCreate} className="card p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <Modal
+        open={showForm}
+        onClose={() => setShowForm(false)}
+        title="Tạo phiếu bảo hành"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setShowForm(false)}>Hủy</Button>
+            <Button type="submit" form="warranty-card-form">Lưu</Button>
+          </>
+        }
+      >
+        <form id="warranty-card-form" onSubmit={onCreate} className="space-y-3">
           <Select label="Sản phẩm" value={form.productId} required placeholder="-- Chọn --"
             onValueChange={(value) => setForm({ ...form, productId: +value })}
             options={products.map((p) => ({ value: p.id, label: `${p.name} (${p.serialNumber})` }))} />
@@ -175,26 +185,28 @@ export default function WarrantyCardsPage() {
             options={customers.map((c) => ({ value: c.id, label: `${c.fullName} (${c.email})` }))} />
           <Input label="Ngày bắt đầu" type="date" value={form.startDate}
             onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
-          <div className="flex items-end gap-2">
-            <Button type="submit">Lưu</Button>
-            <Button type="button" variant="secondary" onClick={() => setShowForm(false)}>Hủy</Button>
-          </div>
         </form>
-      )}
+      </Modal>
 
-      {editId && canWrite && (
-        <div className="card p-4 flex flex-wrap items-end gap-3">
-          <Select label={`Cập nhật trạng thái #${editId}`} value={editStatus}
+      <Modal
+        open={Boolean(editId && canWrite)}
+        onClose={() => setEditId(null)}
+        title={`Sửa trạng thái phiếu bảo hành${editId ? ` #${editId}` : ''}`}
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setEditId(null)}>Hủy</Button>
+            <Button onClick={onUpdateStatus}>Lưu</Button>
+          </>
+        }
+      >
+          <Select label="Trạng thái" value={editStatus}
             onValueChange={setEditStatus}
             options={[
               { value: 'Active', label: 'Active' },
               { value: 'Expired', label: 'Expired' },
               { value: 'Voided', label: 'Voided' },
             ]} />
-          <Button onClick={onUpdateStatus}>Lưu</Button>
-          <Button variant="secondary" onClick={() => setEditId(null)}>Hủy</Button>
-        </div>
-      )}
+      </Modal>
 
       <div className="card p-4">
         <div className="flex flex-col sm:flex-row sm:items-end gap-3">

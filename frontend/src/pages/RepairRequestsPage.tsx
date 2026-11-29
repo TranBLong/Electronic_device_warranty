@@ -168,7 +168,8 @@ export default function RepairRequestsPage() {
     }
   };
 
-  const onSaveEdit = async () => {
+  const onSaveEdit = async (e?: FormEvent) => {
+    e?.preventDefault();
     if (!editId) return;
     setError('');
     try {
@@ -261,13 +262,24 @@ export default function RepairRequestsPage() {
       <PageHeader
         title="Yêu cầu sửa chữa"
         subtitle="Theo dõi và cập nhật tiến độ sửa chữa"
-        actions={canCreate ? <Button icon={<Plus size={16} />} onClick={() => setShowForm(!showForm)}>Tạo yêu cầu</Button> : undefined}
+        actions={canCreate ? <Button icon={<Plus size={16} />} onClick={() => setShowForm(true)}>Tạo yêu cầu</Button> : undefined}
       />
 
       {error && <Alert type="error">{error}</Alert>}
 
-      {showForm && (
-        <form onSubmit={onCreate} className="card p-4 space-y-3">
+      <Modal
+        open={showForm}
+        onClose={() => setShowForm(false)}
+        title="Tạo yêu cầu sửa chữa"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setShowForm(false)}>Hủy</Button>
+            <Button type="submit" form="repair-request-form">Lưu</Button>
+          </>
+        }
+      >
+        {error && <div className="mb-3"><Alert type="error">{error}</Alert></div>}
+        <form id="repair-request-form" onSubmit={onCreate} className="space-y-3">
           <Select
             label="Phiếu bảo hành"
             value={form.warrantyCardId}
@@ -281,34 +293,55 @@ export default function RepairRequestsPage() {
           />
           <TextArea label="Mô tả sự cố" value={form.description}
             onChange={(e) => setForm({ ...form, description: e.target.value })} required />
-          <div className="flex gap-2">
-            <Button type="submit">Gửi</Button>
-            <Button type="button" variant="secondary" onClick={() => setShowForm(false)}>Hủy</Button>
-          </div>
         </form>
-      )}
+      </Modal>
 
-      {assignId && (
-        <div className="card p-4 flex flex-wrap items-end gap-3">
-          <div className="flex-1 min-w-[200px]">
-            <Select
-              label={`Gán kỹ thuật viên cho #${assignId}`}
-              value={techId}
-              onValueChange={(value) => setTechId(+value)}
-              placeholder="-- Chọn --"
-              options={technicians.map((t) => ({ value: t.id, label: t.fullName }))}
-            />
-          </div>
-          <Button onClick={onAssign}>Gán</Button>
-          <Button variant="secondary" onClick={() => {
-            setAssignId(null);
-            setTechId(0);
-          }}>Hủy</Button>
-        </div>
-      )}
+      <Modal
+        open={Boolean(assignId)}
+        onClose={() => {
+          setAssignId(null);
+          setTechId(0);
+        }}
+        title={`Gán kỹ thuật viên${assignId ? ` cho yêu cầu #${assignId}` : ''}`}
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => {
+              setAssignId(null);
+              setTechId(0);
+            }}>Hủy</Button>
+            <Button onClick={onAssign}>Lưu</Button>
+          </>
+        }
+      >
+        {error && <div className="mb-3"><Alert type="error">{error}</Alert></div>}
+        <Select
+          label="Kỹ thuật viên"
+          value={techId}
+          onValueChange={(value) => setTechId(+value)}
+          placeholder="-- Chọn --"
+          options={technicians.map((t) => ({ value: t.id, label: t.fullName }))}
+        />
+      </Modal>
 
-      {editId && (
-        <div className="card p-4 space-y-3">
+      <Modal
+        open={Boolean(editId)}
+        onClose={() => {
+          setEditId(null);
+          setEditTechId(0);
+        }}
+        title={`Sửa yêu cầu${editId ? ` #${editId}` : ''}`}
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => {
+              setEditId(null);
+              setEditTechId(0);
+            }}>Hủy</Button>
+            <Button type="submit" form="repair-request-edit-form">Lưu</Button>
+          </>
+        }
+      >
+        {error && <div className="mb-3"><Alert type="error">{error}</Alert></div>}
+        <form id="repair-request-edit-form" onSubmit={onSaveEdit} className="space-y-3">
           <TextArea label={`Sửa mô tả #${editId}`} value={editDesc} onChange={(e) => setEditDesc(e.target.value)} />
           {canAssign && (
             <div>
@@ -324,15 +357,8 @@ export default function RepairRequestsPage() {
               />
             </div>
           )}
-          <div className="flex gap-2">
-            <Button onClick={onSaveEdit}>Lưu</Button>
-            <Button variant="secondary" onClick={() => {
-              setEditId(null);
-              setEditTechId(0);
-            }}>Hủy</Button>
-          </div>
-        </div>
-      )}
+        </form>
+      </Modal>
 
       <div className="card p-4">
         <div className="flex flex-col sm:flex-row sm:items-end gap-3">
@@ -468,12 +494,18 @@ export default function RepairRequestsPage() {
         </p>
       </Modal>
 
-      {partsFor && (
-        <div className="card p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <h3 className="font-semibold">Linh kiện — yêu cầu #{partsFor}</h3>
-            <Button variant="secondary" size="sm" onClick={() => setPartsFor(null)}>Đóng</Button>
-          </div>
+      <Modal
+        open={Boolean(partsFor)}
+        onClose={() => setPartsFor(null)}
+        title={`Linh kiện — yêu cầu${partsFor ? ` #${partsFor}` : ''}`}
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setPartsFor(null)}>Hủy</Button>
+            {canStatus && <Button onClick={addPartLine}>Lưu</Button>}
+          </>
+        }
+      >
+          {error && <div className="mb-3"><Alert type="error">{error}</Alert></div>}
           <ul className="text-sm space-y-1">
             {partLines.map((l) => (
               <li key={l.id} className="flex justify-between gap-2 border-b border-slate-100 py-1">
@@ -489,8 +521,8 @@ export default function RepairRequestsPage() {
             {partLines.length === 0 && <li className="text-slate-400">Chưa dùng linh kiện</li>}
           </ul>
           {canStatus && (
-            <div className="flex flex-wrap gap-2 items-end">
-              <div className="flex-1 min-w-[180px]">
+            <div className="mt-4 space-y-3">
+              <div>
                 <label className="label">Linh kiện</label>
                 <Select
                   value={partForm.partId}
@@ -502,16 +534,14 @@ export default function RepairRequestsPage() {
                   }))}
                 />
               </div>
-              <div className="w-24">
-                <label className="label">SL</label>
+              <div>
+                <label className="label">Số lượng</label>
                 <input className="input" type="number" min={1} value={partForm.quantity}
                   onChange={(e) => setPartForm({ ...partForm, quantity: +e.target.value })} />
               </div>
-              <Button onClick={addPartLine}>Thêm</Button>
             </div>
           )}
-        </div>
-      )}
+      </Modal>
     </div>
   );
 }

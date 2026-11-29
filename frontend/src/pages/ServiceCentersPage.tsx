@@ -171,8 +171,8 @@ export default function ServiceCentersPage() {
         />
       </div>
       <Modal open={modal} onClose={() => setModal(false)} title={editing ? 'Sửa trung tâm' : 'Thêm trung tâm'}
-        footer={<><Button variant="secondary" onClick={() => setModal(false)}>Hủy</Button><Button loading={saving} onClick={() => onSave()}>Lưu</Button></>}>
-        <form className="space-y-3" onSubmit={onSave}>
+        footer={<><Button type="button" variant="secondary" onClick={() => setModal(false)}>Hủy</Button><Button type="submit" form="service-center-form" loading={saving}>Lưu</Button></>}>
+        <form id="service-center-form" className="space-y-3" onSubmit={onSave}>
           <Input label="Tên" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
           <Input label="Địa chỉ" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} required />
           <Input label="SĐT" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />

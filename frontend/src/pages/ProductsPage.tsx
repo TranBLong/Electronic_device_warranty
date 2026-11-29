@@ -276,13 +276,13 @@ export default function ProductsPage() {
             <Button variant="secondary" onClick={() => setModal(false)}>
               Hủy
             </Button>
-            <Button loading={saving} onClick={() => onSave()}>
+            <Button type="submit" form="product-form" loading={saving}>
               Lưu
             </Button>
           </>
         }
       >
-        <form onSubmit={onSave} className="space-y-3">
+        <form id="product-form" onSubmit={onSave} className="space-y-3">
           <Input
             label="Tên"
             value={form.name}

@@ -334,114 +334,103 @@ export default function UsersPage() {
         open={modal}
         title={editing ? 'Sửa người dùng' : 'Thêm người dùng'}
         onClose={() => setModal(false)}
-        panelClassName="max-w-3xl max-h-[calc(100vh-2rem)] overflow-y-auto"
+        panelClassName="max-w-lg max-h-[calc(100vh-2rem)] overflow-y-auto"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setModal(false)}>
+              Hủy
+            </Button>
+            <Button type="submit" form="user-form" loading={saving}>
+              Lưu
+            </Button>
+          </>
+        }
       >
-          <form onSubmit={onSave} className="space-y-3">
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <section className="space-y-3 rounded-xl border border-slate-100 bg-slate-50/60 p-4">
-                <h4 className="text-sm font-semibold text-slate-800">Thông tin tài khoản</h4>
-                <div>
-                  <label className="label">Họ tên</label>
-                  <input
-                    className="input"
-                    value={form.fullName}
-                    onChange={(e) => setForm({ ...form, fullName: e.target.value })}
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="label">Email</label>
-                  <input
-                    className="input"
-                    type="email"
-                    value={form.email}
-                    onChange={(e) => setForm({ ...form, email: e.target.value })}
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="label">
-                    {editing ? 'Mật khẩu mới (để trống nếu giữ)' : 'Mật khẩu'}
-                  </label>
-                  <input
-                    className="input"
-                    type="password"
-                    value={form.password}
-                    onChange={(e) => setForm({ ...form, password: e.target.value })}
-                    required={!editing}
-                    minLength={editing ? undefined : 8}
-                  />
-                </div>
-              </section>
-
-              <section className="space-y-3 rounded-xl border border-slate-100 bg-slate-50/60 p-4">
-                <h4 className="text-sm font-semibold text-slate-800">Thông tin cá nhân & quyền</h4>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="label">SĐT</label>
-                    <input
-                      className="input"
-                      value={form.phone}
-                      onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                    />
-                  </div>
-                  <div>
-                    <label className="label">Giới tính</label>
-                    <Select
-                      value={form.gender}
-                      onValueChange={(value) => setForm({ ...form, gender: value })}
-                      placeholder="-- Chọn --"
-                      options={[
-                        { value: 'Male', label: 'Nam' },
-                        { value: 'Female', label: 'Nữ' },
-                        { value: 'Other', label: 'Khác' },
-                      ]}
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="label">Địa chỉ</label>
-                  <input
-                    className="input"
-                    value={form.address}
-                    onChange={(e) => setForm({ ...form, address: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <label className="label">Ngày sinh</label>
-                  <input
-                    className="input"
-                    type="date"
-                    value={form.dateOfBirth}
-                    onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })}
-                  />
-                </div>
-                <div>
-                  <label className="label">Vai trò</label>
-                  <Select
-                    value={form.role}
-                    onValueChange={(value) => setForm({ ...form, role: value as UserRole })}
-                    options={roles.map((role) => ({ value: role, label: role }))}
-                  />
-                </div>
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={form.isActive}
-                    onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
-                  />
-                  Đang hoạt động
-                </label>
-              </section>
+          <form id="user-form" onSubmit={onSave} className="space-y-3">
+            <div>
+              <label className="label">Họ tên</label>
+              <input
+                className="input"
+                value={form.fullName}
+                onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+                required
+              />
             </div>
-            <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="secondary" onClick={() => setModal(false)}>
-                Hủy
-              </Button>
-              <Button type="submit" loading={saving}>
-                Lưu
-              </Button>
+            <div>
+              <label className="label">Email</label>
+              <input
+                className="input"
+                type="email"
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                required
+              />
             </div>
+            <div>
+              <label className="label">{editing ? 'Mật khẩu mới (để trống nếu giữ)' : 'Mật khẩu'}</label>
+              <input
+                className="input"
+                type="password"
+                value={form.password}
+                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                required={!editing}
+                minLength={editing ? undefined : 8}
+              />
+            </div>
+            <div>
+              <label className="label">SĐT</label>
+              <input
+                className="input"
+                value={form.phone}
+                onChange={(e) => setForm({ ...form, phone: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="label">Giới tính</label>
+              <Select
+                value={form.gender}
+                onValueChange={(value) => setForm({ ...form, gender: value })}
+                placeholder="-- Chọn --"
+                options={[
+                  { value: 'Male', label: 'Nam' },
+                  { value: 'Female', label: 'Nữ' },
+                  { value: 'Other', label: 'Khác' },
+                ]}
+              />
+            </div>
+            <div>
+              <label className="label">Địa chỉ</label>
+              <input
+                className="input"
+                value={form.address}
+                onChange={(e) => setForm({ ...form, address: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="label">Ngày sinh</label>
+              <input
+                className="input"
+                type="date"
+                value={form.dateOfBirth}
+                onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="label">Vai trò</label>
+              <Select
+                value={form.role}
+                onValueChange={(value) => setForm({ ...form, role: value as UserRole })}
+                options={roles.map((role) => ({ value: role, label: role }))}
+              />
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={form.isActive}
+                onChange={(e) => setForm({ ...form, isActive: e.target.checked })}
+              />
+              Đang hoạt động
+            </label>
           </form>
       </Modal>
     </div>

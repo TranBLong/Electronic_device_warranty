@@ -3,6 +3,7 @@ import { api, getErrorMessage } from '../api/client';
 import type { Category } from '../types';
 import { Plus, Pencil, Trash2, FolderOpen, Search } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
+import { Button, Modal } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
 
 function mapCat(d: any): Category {
@@ -215,15 +216,18 @@ export default function CategoriesPage() {
         onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
       />
 
-      {modal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <form
-            onSubmit={onSave}
-            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4"
-          >
-            <h3 className="text-lg font-bold text-slate-800">
-              {editing ? 'Sửa danh mục' : 'Thêm danh mục'}
-            </h3>
+      <Modal
+        open={modal}
+        onClose={() => setModal(false)}
+        title={editing ? 'Sửa danh mục' : 'Thêm danh mục'}
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setModal(false)}>Hủy</Button>
+            <Button type="submit" form="category-form" loading={saving}>Lưu</Button>
+          </>
+        }
+      >
+          <form id="category-form" onSubmit={onSave} className="space-y-3">
             <div>
               <label className="label">Tên</label>
               <input
@@ -241,17 +245,8 @@ export default function CategoriesPage() {
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
               />
             </div>
-            <div className="flex gap-2 justify-end">
-              <button type="button" className="btn-secondary" onClick={() => setModal(false)}>
-                Hủy
-              </button>
-              <button type="submit" className="btn-primary" disabled={saving}>
-                {saving ? 'Đang lưu…' : 'Lưu'}
-              </button>
-            </div>
           </form>
-        </div>
-      )}
+      </Modal>
     </div>
   );
 }

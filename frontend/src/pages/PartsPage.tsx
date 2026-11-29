@@ -3,6 +3,7 @@ import { api, getErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import type { Part } from '../types';
 import { Plus, Search } from 'lucide-react';
+import { Alert, Button, Modal } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
 import { SortHeader } from '../components/SortHeader';
 
@@ -88,7 +89,7 @@ export default function PartsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <h2 className="text-xl font-bold text-slate-800">Linh kiện</h2>
         {canWrite && (
-          <button className="btn-primary" onClick={() => setShowForm(!showForm)}>
+          <button className="btn-primary" onClick={() => setShowForm(true)}>
             <Plus size={16} /> Thêm linh kiện
           </button>
         )}
@@ -128,8 +129,19 @@ export default function PartsPage() {
         </div>
       </div>
 
-      {showForm && (
-        <form onSubmit={onCreate} className="card p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <Modal
+        open={showForm}
+        title="Thêm linh kiện"
+        onClose={() => setShowForm(false)}
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setShowForm(false)}>Hủy</Button>
+            <Button type="submit" form="part-form">Lưu</Button>
+          </>
+        }
+      >
+        {error && <div className="mb-3"><Alert type="error">{error}</Alert></div>}
+        <form id="part-form" onSubmit={onCreate} className="space-y-3">
           <div>
             <label className="label">Mã</label>
             <input className="input" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} required />
@@ -146,16 +158,12 @@ export default function PartsPage() {
             <label className="label">Tồn kho</label>
             <input className="input" type="number" min={0} value={form.stockQuantity} onChange={(e) => setForm({ ...form, stockQuantity: +e.target.value })} />
           </div>
-          <div className="sm:col-span-2">
+          <div>
             <label className="label">Mô tả</label>
             <input className="input" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </div>
-          <div className="flex gap-2">
-            <button type="submit" className="btn-primary">Lưu</button>
-            <button type="button" className="btn-secondary" onClick={() => setShowForm(false)}>Hủy</button>
-          </div>
         </form>
-      )}
+      </Modal>
 
       <div className="card overflow-x-auto">
         <table className="w-full text-sm">
