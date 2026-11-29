@@ -68,14 +68,15 @@ public sealed class PartsController(AppDbContext dbContext) : ControllerBase
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<PartResponse>> Create([FromBody] PartRequest request, CancellationToken cancellationToken)
     {
-        if (await dbContext.Parts.AnyAsync(p => p.Code == request.Code.Trim(), cancellationToken))
+        var code = request.Code.Trim().ToUpperInvariant();
+        if (await dbContext.Parts.AnyAsync(p => p.Code == code, cancellationToken))
         {
             return Conflict(new ProblemDetails { Title = "Part code already exists." });
         }
 
         var part = new Part
         {
-            Code = request.Code.Trim().ToUpperInvariant(),
+            Code = code,
             Name = request.Name.Trim(),
             Description = request.Description?.Trim(),
             UnitPrice = request.UnitPrice,

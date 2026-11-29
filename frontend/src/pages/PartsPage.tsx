@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useState } from 'react';
 import { api, getErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import type { Part } from '../types';
-import { Plus, Search } from 'lucide-react';
+import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { Alert, Button, Modal } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
 import { SortHeader } from '../components/SortHeader';
@@ -26,7 +26,9 @@ export default function PartsPage() {
   const [items, setItems] = useState<Part[]>([]);
   const [error, setError] = useState('');
   const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<Part | null>(null);
   const [form, setForm] = useState({ code: '', name: '', description: '', unitPrice: 0, stockQuantity: 0 });
+  const [saving, setSaving] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [totalPages, setTotalPages] = useState(1);
@@ -71,13 +73,45 @@ export default function PartsPage() {
     setPage(1);
   };
 
-  const onCreate = async (e: FormEvent) => {
+  const openCreate = () => {
+    setEditing(null);
+    setForm({ code: '', name: '', description: '', unitPrice: 0, stockQuantity: 0 });
+    setShowForm(true);
+  };
+
+  const openEdit = (part: Part) => {
+    setEditing(part);
+    setForm({
+      code: part.code,
+      name: part.name,
+      description: part.description || '',
+      unitPrice: part.unitPrice,
+      stockQuantity: part.stockQuantity,
+    });
+    setShowForm(true);
+  };
+
+  const onSave = async (e: FormEvent) => {
     e.preventDefault();
+    setSaving(true);
     setError('');
     try {
-      await api.post('/api/parts', form);
+      if (editing) await api.put(`/api/parts/${editing.id}`, form);
+      else await api.post('/api/parts', form);
       setShowForm(false);
       setForm({ code: '', name: '', description: '', unitPrice: 0, stockQuantity: 0 });
+      await load();
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const onDelete = async (part: Part) => {
+    if (!confirm(`Ngừng sử dụng linh kiện "${part.name}" (${part.code})?`)) return;
+    try {
+      await api.delete(`/api/parts/${part.id}`);
       await load();
     } catch (err) {
       setError(getErrorMessage(err));
@@ -89,7 +123,7 @@ export default function PartsPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <h2 className="text-xl font-bold text-slate-800">Linh kiện</h2>
         {canWrite && (
-          <button className="btn-primary" onClick={() => setShowForm(true)}>
+          <button className="btn-primary" onClick={openCreate}>
             <Plus size={16} /> Thêm linh kiện
           </button>
         )}
@@ -131,17 +165,17 @@ export default function PartsPage() {
 
       <Modal
         open={showForm}
-        title="Thêm linh kiện"
+        title={editing ? 'Sửa linh kiện' : 'Thêm linh kiện'}
         onClose={() => setShowForm(false)}
         footer={
           <>
             <Button type="button" variant="secondary" onClick={() => setShowForm(false)}>Hủy</Button>
-            <Button type="submit" form="part-form">Lưu</Button>
+            <Button type="submit" form="part-form" loading={saving}>Lưu</Button>
           </>
         }
       >
         {error && <div className="mb-3"><Alert type="error">{error}</Alert></div>}
-        <form id="part-form" onSubmit={onCreate} className="space-y-3">
+        <form id="part-form" onSubmit={onSave} className="space-y-3">
           <div>
             <label className="label">Mã</label>
             <input className="input" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} required />
@@ -173,6 +207,7 @@ export default function PartsPage() {
               <SortHeader label="Tên" column="name" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Đơn giá" column="price" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Tồn kho" column="stock" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              {canWrite && <th className="px-4 py-3 text-right text-xs uppercase tracking-wider">Thao tác</th>}
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -182,11 +217,21 @@ export default function PartsPage() {
                 <td className="px-4 py-3 font-medium">{p.name}</td>
                 <td className="px-4 py-3">{Number(p.unitPrice).toLocaleString('vi-VN')} ₫</td>
                 <td className="px-4 py-3">{p.stockQuantity}</td>
+                {canWrite && (
+                  <td className="px-4 py-3 text-right">
+                    <button className="btn-ghost btn-sm" onClick={() => openEdit(p)} title="Sửa">
+                      <Pencil size={14} />
+                    </button>
+                    <button className="btn-ghost btn-sm text-red-600" onClick={() => onDelete(p)} title="Xóa">
+                      <Trash2 size={14} />
+                    </button>
+                  </td>
+                )}
               </tr>
             ))}
             {items.length === 0 && (
               <tr>
-                <td colSpan={4} className="px-4 py-8 text-center text-slate-400">Không có dữ liệu</td>
+                <td colSpan={canWrite ? 5 : 4} className="px-4 py-8 text-center text-slate-400">Không có dữ liệu</td>
               </tr>
             )}
           </tbody>
