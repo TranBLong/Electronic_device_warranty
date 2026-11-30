@@ -285,7 +285,7 @@ public sealed class WarrantyApiTests
                 new byte[1025], "large.jpg", "image/jpeg");
 
             var result = await setup.Controller.UploadAttachment(
-                setup.Request.Id, file, CancellationToken.None);
+                setup.Request.Id, [file], CancellationToken.None);
 
             var problem = Assert.IsType<ProblemDetails>(
                 Assert.IsType<BadRequestObjectResult>(result.Result).Value);
@@ -309,7 +309,7 @@ public sealed class WarrantyApiTests
                 [0x25, 0x50, 0x44, 0x46, 0x2D], "document.exe", "application/pdf");
 
             var result = await setup.Controller.UploadAttachment(
-                setup.Request.Id, file, CancellationToken.None);
+                setup.Request.Id, [file], CancellationToken.None);
 
             var problem = Assert.IsType<ProblemDetails>(
                 Assert.IsType<BadRequestObjectResult>(result.Result).Value);
@@ -333,7 +333,7 @@ public sealed class WarrantyApiTests
                 Encoding.UTF8.GetBytes("not a jpeg"), "photo.jpg", "image/jpeg");
 
             var result = await setup.Controller.UploadAttachment(
-                setup.Request.Id, file, CancellationToken.None);
+                setup.Request.Id, [file], CancellationToken.None);
 
             Assert.IsType<BadRequestObjectResult>(result.Result);
             Assert.Empty(await testDatabase.Context.RepairRequestAttachments.ToListAsync());
@@ -354,11 +354,12 @@ public sealed class WarrantyApiTests
             var bytes = new byte[] { 0xFF, 0xD8, 0xFF, 0x00, 0x01 };
             var result = await setup.Controller.UploadAttachment(
                 setup.Request.Id,
-                CreateFormFile(bytes, "photo.jpg", "image/jpeg"),
+                [CreateFormFile(bytes, "photo.jpg", "image/jpeg")],
                 CancellationToken.None);
 
-            var created = Assert.IsType<CreatedAtActionResult>(result.Result);
-            var response = Assert.IsType<RepairRequestAttachmentResponse>(created.Value);
+            var uploaded = Assert.IsType<OkObjectResult>(result.Result);
+            var response = Assert.Single(Assert.IsType<List<RepairRequestAttachmentResponse>>(
+                uploaded.Value));
             Assert.Equal("photo.jpg", response.FileName);
             Assert.Equal("image/jpeg", response.ContentType);
             Assert.Equal(bytes.Length, response.FileSize);
