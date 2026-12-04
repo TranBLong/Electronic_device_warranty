@@ -25,6 +25,7 @@ public class AppDbContext : DbContext
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<RepairRequestAttachment> RepairRequestAttachments => Set<RepairRequestAttachment>();
     public DbSet<Feedback> Feedbacks => Set<Feedback>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -200,6 +201,20 @@ public class AppDbContext : DbContext
                 .HasForeignKey(attachment => attachment.RepairRequestId).OnDelete(DeleteBehavior.Cascade);
             entity.HasOne(attachment => attachment.UploadedBy).WithMany()
                 .HasForeignKey(attachment => attachment.UploadedById).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AuditLog>(entity =>
+        {
+            entity.HasKey(log => log.Id);
+            entity.Property(log => log.UserName).HasMaxLength(150).IsRequired();
+            entity.Property(log => log.Action).HasMaxLength(50).IsRequired();
+            entity.Property(log => log.EntityName).HasMaxLength(150).IsRequired();
+            entity.Property(log => log.EntityId).HasMaxLength(100);
+            entity.Property(log => log.IpAddress).HasMaxLength(45);
+            entity.Property(log => log.UserAgent).HasMaxLength(500);
+            entity.HasIndex(log => log.CreatedAt);
+            entity.HasIndex(log => new { log.EntityName, log.EntityId });
+            entity.HasIndex(log => log.UserId);
         });
 
         modelBuilder.Entity<Feedback>(entity =>
