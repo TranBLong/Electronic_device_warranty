@@ -15,6 +15,7 @@ import ProfilePage from './pages/ProfilePage';
 import InvoicesPage from './pages/InvoicesPage';
 import NotificationsPage from './pages/NotificationsPage';
 import FeedbacksPage from './pages/FeedbacksPage';
+import AuditLogsPage from './pages/AuditLogsPage';
 import type { UserRole } from './types';
 
 function ProtectedRoute({ children, roles }: { children: React.ReactNode; roles?: UserRole[] }) {
@@ -82,6 +83,14 @@ export default function App() {
           }
         />
         <Route path="notifications" element={<NotificationsPage />} />
+        <Route
+          path="audit-logs"
+          element={
+            <ProtectedRoute roles={["Admin"]}>
+              <AuditLogsPage />
+            </ProtectedRoute>
+          }
+        />
         <Route
           path="feedbacks"
           element={
