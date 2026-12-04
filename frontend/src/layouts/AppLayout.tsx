@@ -1,7 +1,7 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Package, Shield, Wrench, Users, Boxes, Tags, User, LogOut, Menu, X, Bell, Building2,
-  Settings2, Eye, EyeOff, ChevronUp, ChevronDown, RotateCcw, Receipt, MessageSquare,
+  Settings2, Eye, EyeOff, ChevronUp, ChevronDown, RotateCcw, Receipt, MessageSquare, ClipboardList,
 } from 'lucide-react';
 import { useState } from 'react';
 import { useAuthStore } from '../store/authStore';
@@ -22,6 +22,7 @@ const navItems: { to: string; label: string; icon: React.ReactNode; roles?: User
   { to: '/categories', label: 'Danh mục', icon: <Tags size={18} />, roles: ['Admin', 'Manager'] },
   { to: '/service-centers', label: 'Trung tâm BH', icon: <Building2 size={18} />, roles: ['Admin', 'Manager', 'Receptionist'] },
   { to: '/users', label: 'Người dùng', icon: <Users size={18} />, roles: ['Admin', 'Manager'] },
+  { to: '/audit-logs', label: 'Nhật ký hoạt động', icon: <ClipboardList size={18} />, roles: ['Admin'] },
   { to: '/profile', label: 'Hồ sơ', icon: <User size={18} /> },
 ];
 
