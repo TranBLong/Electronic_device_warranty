@@ -8,6 +8,7 @@ import { useAuthStore } from '../store/authStore';
 import { useMenuPreferences } from '../hooks/useMenuPreferences';
 import clsx from 'clsx';
 import type { UserRole } from '../types';
+import NotificationBell from '../components/NotificationBell';
 
 const navItems: { to: string; label: string; icon: React.ReactNode; roles?: UserRole[] }[] = [
   { to: '/', label: 'Tổng quan', icon: <LayoutDashboard size={18} /> },
@@ -191,14 +192,12 @@ export default function AppLayout() {
           <div className="flex-1">
             <p className="text-sm font-semibold text-slate-700 hidden sm:block">Hệ thống Quản lý Bảo hành Thiết bị Điện tử</p>
           </div>
-          <button
-            type="button"
-            className="p-2 rounded-xl hover:bg-slate-100 text-slate-500"
-            title="Thông báo"
-            onClick={() => { navigate('/notifications'); setOpen(false); }}
-          >
-            <Bell size={18} />
-          </button>
+          <NotificationBell
+            onClick={() => {
+              navigate('/notifications');
+              setOpen(false);
+            }}
+          />
           <div className="hidden sm:flex items-center gap-2 text-sm text-slate-600">
             <span className="font-medium">{user?.fullName?.split(' ').pop()}</span>
           </div>
