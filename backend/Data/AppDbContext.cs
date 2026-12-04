@@ -1,4 +1,9 @@
+using System.Globalization;
+using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Warranty.Enums;
 using Warranty.Models;
 
@@ -6,9 +11,178 @@ namespace Warranty.Data;
 
 public class AppDbContext : DbContext
 {
-    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
+    private readonly IHttpContextAccessor? _httpContextAccessor;
+
+    public AppDbContext(
+        DbContextOptions<AppDbContext> options,
+        IHttpContextAccessor? httpContextAccessor = null) : base(options)
     {
+        _httpContextAccessor = httpContextAccessor;
     }
+
+    public override int SaveChanges()
+    {
+        return SaveChanges(acceptAllChangesOnSuccess: true);
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        if (!acceptAllChangesOnSuccess)
+            return base.SaveChanges(false);
+
+        var pendingEntries = CaptureAuditEntries();
+        var affectedRows = base.SaveChanges(true);
+        PersistAuditEntries(pendingEntries);
+        return affectedRows;
+    }
+
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        return SaveChangesAsync(acceptAllChangesOnSuccess: true, cancellationToken);
+    }
+
+    public override async Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default)
+    {
+        if (!acceptAllChangesOnSuccess)
+            return await base.SaveChangesAsync(false, cancellationToken);
+
+        var pendingEntries = CaptureAuditEntries();
+        var affectedRows = await base.SaveChangesAsync(true, cancellationToken);
+        await PersistAuditEntriesAsync(pendingEntries, cancellationToken);
+        return affectedRows;
+    }
+
+    private List<PendingAuditEntry> CaptureAuditEntries()
+    {
+        ChangeTracker.DetectChanges();
+
+        var pendingEntries = new List<PendingAuditEntry>();
+
+        foreach (var entry in ChangeTracker.Entries())
+        {
+            if (entry.Entity is AuditLog ||
+                entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted))
+                continue;
+
+            var changedProperties = entry.Properties
+                .Where(property => !IsSensitiveProperty(property.Metadata.Name))
+                .Where(property => entry.State != EntityState.Modified || property.IsModified)
+                .ToList();
+
+            if (entry.State == EntityState.Modified && changedProperties.Count == 0)
+                continue;
+
+            var oldValues = entry.State is EntityState.Modified or EntityState.Deleted
+                ? changedProperties.ToDictionary(
+                    property => property.Metadata.Name,
+                    property => property.OriginalValue)
+                : null;
+
+            var newValues = entry.State is EntityState.Added or EntityState.Modified
+                ? changedProperties.ToDictionary(
+                    property => property.Metadata.Name,
+                    property => property.CurrentValue)
+                : null;
+
+            pendingEntries.Add(new PendingAuditEntry(
+                entry,
+                entry.State switch
+                {
+                    EntityState.Added => "CREATE",
+                    EntityState.Modified => "UPDATE",
+                    EntityState.Deleted => "DELETE",
+                    _ => "UNKNOWN"
+                },
+                oldValues is null ? null : JsonSerializer.Serialize(oldValues),
+                newValues is null ? null : JsonSerializer.Serialize(newValues),
+                GetEntityId(entry)));
+        }
+
+        return pendingEntries;
+    }
+
+    private void PersistAuditEntries(IReadOnlyCollection<PendingAuditEntry> pendingEntries)
+    {
+        var auditLogs = BuildAuditLogs(pendingEntries);
+        if (auditLogs.Count == 0)
+            return;
+
+        AuditLogs.AddRange(auditLogs);
+        base.SaveChanges(true);
+    }
+
+    private async Task PersistAuditEntriesAsync(
+        IReadOnlyCollection<PendingAuditEntry> pendingEntries,
+        CancellationToken cancellationToken)
+    {
+        var auditLogs = BuildAuditLogs(pendingEntries);
+        if (auditLogs.Count == 0)
+            return;
+
+        AuditLogs.AddRange(auditLogs);
+        await base.SaveChangesAsync(true, cancellationToken);
+    }
+
+    private List<AuditLog> BuildAuditLogs(IReadOnlyCollection<PendingAuditEntry> pendingEntries)
+    {
+        var httpContext = _httpContextAccessor?.HttpContext;
+        var principal = httpContext?.User;
+        var userIdValue = principal?.FindFirst("sub")?.Value
+            ?? principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        int? userId = int.TryParse(userIdValue, out var parsedUserId)
+            ? parsedUserId
+            : null;
+
+        var userName = principal?.Identity?.Name
+            ?? principal?.FindFirst(ClaimTypes.Email)?.Value
+            ?? (principal?.Identity?.IsAuthenticated == true ? "Authenticated user" : "System");
+
+        return pendingEntries.Select(pending => new AuditLog
+        {
+            UserId = userId,
+            UserName = userName,
+            Action = pending.Action,
+            EntityName = pending.Entry.Metadata.ClrType.Name,
+            EntityId = GetEntityId(pending.Entry) ?? pending.EntityId,
+            OldValues = pending.OldValues,
+            NewValues = pending.NewValues,
+            IpAddress = httpContext?.Connection.RemoteIpAddress?.ToString(),
+            UserAgent = httpContext?.Request.Headers.UserAgent.ToString(),
+            CreatedAt = DateTime.UtcNow
+        }).ToList();
+    }
+
+    private static string? GetEntityId(EntityEntry entry)
+    {
+        var primaryKey = entry.Metadata.FindPrimaryKey();
+        if (primaryKey is null)
+            return null;
+
+        var values = primaryKey.Properties.Select(property =>
+        {
+            var value = entry.Property(property.Name).CurrentValue;
+            return Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
+        });
+
+        return string.Join(",", values);
+    }
+
+    private static bool IsSensitiveProperty(string propertyName)
+    {
+        return propertyName.Contains("password", StringComparison.OrdinalIgnoreCase)
+            || propertyName.Contains("token", StringComparison.OrdinalIgnoreCase)
+            || propertyName.Contains("secret", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed record PendingAuditEntry(
+        EntityEntry Entry,
+        string Action,
+        string? OldValues,
+        string? NewValues,
+        string? EntityId);
 
     public DbSet<User> Users => Set<User>();
     public DbSet<Product> Products => Set<Product>();
