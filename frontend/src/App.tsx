@@ -12,6 +12,9 @@ import PartsPage from './pages/PartsPage';
 import CategoriesPage from './pages/CategoriesPage';
 import ServiceCentersPage from './pages/ServiceCentersPage';
 import ProfilePage from './pages/ProfilePage';
+import InvoicesPage from './pages/InvoicesPage';
+import NotificationsPage from './pages/NotificationsPage';
+import FeedbacksPage from './pages/FeedbacksPage';
 import type { UserRole } from './types';
 
 function ProtectedRoute({ children, roles }: { children: React.ReactNode; roles?: UserRole[] }) {
@@ -67,6 +70,23 @@ export default function App() {
           element={
             <ProtectedRoute roles={['Admin', 'Manager', 'Receptionist']}>
               <ServiceCentersPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="invoices"
+          element={
+            <ProtectedRoute roles={['Admin', 'Manager', 'Receptionist', 'Customer']}>
+              <InvoicesPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="notifications" element={<NotificationsPage />} />
+        <Route
+          path="feedbacks"
+          element={
+            <ProtectedRoute roles={['Admin', 'Manager', 'Customer']}>
+              <FeedbacksPage />
             </ProtectedRoute>
           }
         />

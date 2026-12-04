@@ -2,66 +2,50 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 export type MenuPref = { id: string; hidden: boolean };
 
-const STORAGE_KEY = 'ewarranty.menu.prefs.v1';
-
-const DEFAULT_ORDER = [
-  '/',
-  '/products',
-  '/warranty-cards',
-  '/repair-requests',
-  '/parts',
-  '/categories',
-  '/service-centers',
-  '/users',
-  '/profile',
-] as const;
-
-const DEFAULT_IDS: ReadonlySet<string> = new Set(DEFAULT_ORDER);
-
-function defaultPrefs(): MenuPref[] {
-  return DEFAULT_ORDER.map((id) => ({ id, hidden: false }));
+function storageKey(role: string) {
+  return `ewarranty.menu.prefs.v2.${role}`;
 }
 
-function isMenuPref(value: unknown): value is MenuPref {
-  if (typeof value !== 'object' || value === null) return false;
-  const pref = value as Record<string, unknown>;
-  return typeof pref.id === 'string' &&
-    DEFAULT_IDS.has(pref.id) &&
-    typeof pref.hidden === 'boolean';
-}
-
-function loadPrefs(): MenuPref[] {
+function loadPrefs(role: string, menuIds: readonly string[]): MenuPref[] {
+  const allowed = new Set(menuIds);
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return defaultPrefs();
-
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return defaultPrefs();
-
+    const raw = localStorage.getItem(storageKey(role));
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
     const prefs: MenuPref[] = [];
     const known = new Set<string>();
-    for (const item of parsed) {
-      if (isMenuPref(item) && !known.has(item.id)) {
-        prefs.push({ id: item.id, hidden: item.hidden });
-        known.add(item.id);
+
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) {
+        if (typeof item !== 'object' || item === null) continue;
+        const pref = item as Record<string, unknown>;
+        if (typeof pref.id !== 'string' || !allowed.has(pref.id) || known.has(pref.id)) continue;
+        if (typeof pref.hidden !== 'boolean') continue;
+        prefs.push({ id: pref.id, hidden: pref.hidden });
+        known.add(pref.id);
       }
     }
 
-    for (const id of DEFAULT_ORDER) {
+    for (const id of menuIds) {
       if (!known.has(id)) prefs.push({ id, hidden: false });
     }
     return prefs;
   } catch {
-    return defaultPrefs();
+    return menuIds.map((id) => ({ id, hidden: false }));
   }
 }
 
-export function useMenuPreferences() {
-  const [prefs, setPrefs] = useState<MenuPref[]>(loadPrefs);
+export function useMenuPreferences(role: string | undefined, menuIds: readonly string[]) {
+  const safeRole = role || 'Guest';
+  const idsKey = menuIds.join('|');
+  const [prefs, setPrefs] = useState<MenuPref[]>(() => loadPrefs(safeRole, menuIds));
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
-  }, [prefs]);
+    setPrefs(loadPrefs(safeRole, menuIds));
+  }, [safeRole, idsKey]);
+
+  useEffect(() => {
+    localStorage.setItem(storageKey(safeRole), JSON.stringify(prefs));
+  }, [prefs, safeRole]);
 
   const orderMap = useMemo(() => {
     const map = new Map<string, number>();
@@ -80,32 +64,21 @@ export function useMenuPreferences() {
     );
   }, []);
 
-  const move = useCallback((
-    id: string,
-    direction: 'up' | 'down',
-    movableIds: readonly string[] = DEFAULT_ORDER
-  ) => {
+  const move = useCallback((id: string, direction: 'up' | 'down') => {
     setPrefs((previous) => {
-      const movable = previous
-        .map((pref, index) => ({ pref, index }))
-        .filter(({ pref }) => movableIds.includes(pref.id));
-      const currentIndex = movable.findIndex(({ pref }) => pref.id === id);
+      const currentIndex = previous.findIndex((pref) => pref.id === id);
       if (currentIndex < 0) return previous;
-
       const targetIndex = direction === 'up' ? currentIndex - 1 : currentIndex + 1;
-      if (targetIndex < 0 || targetIndex >= movable.length) return previous;
-
+      if (targetIndex < 0 || targetIndex >= previous.length) return previous;
       const next = [...previous];
-      const current = movable[currentIndex].index;
-      const target = movable[targetIndex].index;
-      [next[current], next[target]] = [next[target], next[current]];
+      [next[currentIndex], next[targetIndex]] = [next[targetIndex], next[currentIndex]];
       return next;
     });
   }, []);
 
   const reset = useCallback(() => {
-    setPrefs(defaultPrefs());
-  }, []);
+    setPrefs(menuIds.map((id) => ({ id, hidden: false })));
+  }, [idsKey]);
 
-  return { prefs, orderMap, isHidden, toggleHidden, move, reset };
+  return { orderMap, isHidden, toggleHidden, move, reset };
 }

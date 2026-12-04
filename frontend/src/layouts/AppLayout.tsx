@@ -1,7 +1,7 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Package, Shield, Wrench, Users, Boxes, Tags, User, LogOut, Menu, X, Bell, Building2,
-  Settings2, Eye, EyeOff, ChevronUp, ChevronDown, RotateCcw,
+  Settings2, Eye, EyeOff, ChevronUp, ChevronDown, RotateCcw, Receipt, MessageSquare,
 } from 'lucide-react';
 import { useState } from 'react';
 import { useAuthStore } from '../store/authStore';
@@ -14,6 +14,9 @@ const navItems: { to: string; label: string; icon: React.ReactNode; roles?: User
   { to: '/products', label: 'Sản phẩm', icon: <Package size={18} /> },
   { to: '/warranty-cards', label: 'Phiếu bảo hành', icon: <Shield size={18} /> },
   { to: '/repair-requests', label: 'Sửa chữa', icon: <Wrench size={18} /> },
+  { to: '/invoices', label: 'Hóa đơn', icon: <Receipt size={18} />, roles: ['Admin', 'Manager', 'Receptionist', 'Customer'] },
+  { to: '/notifications', label: 'Thông báo', icon: <Bell size={18} /> },
+  { to: '/feedbacks', label: 'Đánh giá', icon: <MessageSquare size={18} />, roles: ['Admin', 'Manager', 'Customer'] },
   { to: '/parts', label: 'Linh kiện', icon: <Boxes size={18} />, roles: ['Admin', 'Manager', 'Technician', 'Receptionist'] },
   { to: '/categories', label: 'Danh mục', icon: <Tags size={18} />, roles: ['Admin', 'Manager'] },
   { to: '/service-centers', label: 'Trung tâm BH', icon: <Building2 size={18} />, roles: ['Admin', 'Manager', 'Receptionist'] },
@@ -34,13 +37,15 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [editMenu, setEditMenu] = useState(false);
-  const { orderMap, isHidden, toggleHidden, move, reset } = useMenuPreferences();
 
   const handleLogout = () => { logout(); navigate('/login'); };
-  const editable = navItems
-    .filter((item) => !item.roles || (user && hasRole(...item.roles)))
-    .sort((a, b) => (orderMap.get(a.to) ?? 99) - (orderMap.get(b.to) ?? 99));
-  const editableIds = editable.map((item) => item.to);
+  const allowed = navItems.filter((item) => !item.roles || (user && hasRole(...item.roles)));
+  const allowedIds = allowed.map((item) => item.to);
+  const { orderMap, isHidden, toggleHidden, move, reset } = useMenuPreferences(user?.role, allowedIds);
+
+  const editable = [...allowed].sort(
+    (a, b) => (orderMap.get(a.to) ?? 99) - (orderMap.get(b.to) ?? 99)
+  );
   const visible = editable.filter((item) => !isHidden(item.to));
 
   return (
@@ -94,7 +99,7 @@ export default function AppLayout() {
                       title="Lên"
                       aria-label={`Đưa ${item.label} lên`}
                       disabled={index === 0}
-                      onClick={() => move(item.to, 'up', editableIds)}
+                      onClick={() => move(item.to, 'up')}
                     >
                       <ChevronUp size={14} />
                     </button>
@@ -104,7 +109,7 @@ export default function AppLayout() {
                       title="Xuống"
                       aria-label={`Đưa ${item.label} xuống`}
                       disabled={index === editable.length - 1}
-                      onClick={() => move(item.to, 'down', editableIds)}
+                      onClick={() => move(item.to, 'down')}
                     >
                       <ChevronDown size={14} />
                     </button>
@@ -186,7 +191,12 @@ export default function AppLayout() {
           <div className="flex-1">
             <p className="text-sm font-semibold text-slate-700 hidden sm:block">Hệ thống Quản lý Bảo hành Thiết bị Điện tử</p>
           </div>
-          <button className="p-2 rounded-xl hover:bg-slate-100 text-slate-400 relative">
+          <button
+            type="button"
+            className="p-2 rounded-xl hover:bg-slate-100 text-slate-500"
+            title="Thông báo"
+            onClick={() => { navigate('/notifications'); setOpen(false); }}
+          >
             <Bell size={18} />
           </button>
           <div className="hidden sm:flex items-center gap-2 text-sm text-slate-600">

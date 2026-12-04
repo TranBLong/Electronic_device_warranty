@@ -128,3 +128,49 @@ export interface ServiceCenter {
   isActive: boolean;
   createdAt: string;
 }
+
+export type InvoiceStatus = 'Unpaid' | 'PartiallyPaid' | 'Paid' | 'Cancelled';
+export type PaymentMethod = 'Cash' | 'BankTransfer' | 'Card';
+
+export interface Invoice {
+  id: number;
+  invoiceNumber: string;
+  repairRequestId: number;
+  partsTotal: number;
+  laborTotal: number;
+  totalAmount: number;
+  status: InvoiceStatus;
+  issuedAt: string;
+  paidAt?: string | null;
+  customerName?: string | null;
+}
+
+export interface Payment {
+  id: number;
+  invoiceId: number;
+  amount: number;
+  method: PaymentMethod | string;
+  note?: string | null;
+  paidAt: string;
+  receivedByName: string;
+}
+
+export interface AppNotification {
+  id: number;
+  title: string;
+  message: string;
+  type: string;
+  isRead: boolean;
+  createdAt: string;
+  repairRequestId?: number | null;
+}
+
+export interface Feedback {
+  id: number;
+  repairRequestId: number;
+  customerId: number;
+  customerName: string;
+  rating: number;
+  comment?: string | null;
+  createdAt: string;
+}
