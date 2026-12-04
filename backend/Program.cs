@@ -32,6 +32,8 @@ if (string.IsNullOrWhiteSpace(jwtOptions.SigningKey) || Encoding.UTF8.GetByteCou
         "Jwt:SigningKey required (>=32 bytes). Development: dotnet user-secrets set \"Jwt:SigningKey\" \"...\"");
 }
 
+builder.Services.AddHttpContextAccessor();
+
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection")
         ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection missing.")));
