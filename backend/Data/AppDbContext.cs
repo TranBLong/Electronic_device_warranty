@@ -136,8 +136,9 @@ public class AppDbContext : DbContext
             ? parsedUserId
             : null;
 
-        var userName = principal?.Identity?.Name
+        var userName = principal?.FindFirst("email")?.Value
             ?? principal?.FindFirst(ClaimTypes.Email)?.Value
+            ?? principal?.FindFirst("name")?.Value
             ?? (principal?.Identity?.IsAuthenticated == true ? "Authenticated user" : "System");
 
         return pendingEntries.Select(pending => new AuditLog
