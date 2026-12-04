@@ -1,7 +1,9 @@
+
 import { FormEvent, useEffect, useState } from 'react';
 import { format } from 'date-fns';
 import { api, getErrorMessage } from '../api/client';
 import { Alert, Button, Input, PageHeader, TextArea } from '../components/ui';
+import { Pagination, parsePaged } from '../components/Pagination';
 import { useAuthStore } from '../store/authStore';
 import type { Feedback } from '../types';
 
@@ -30,11 +32,29 @@ export default function FeedbacksPage() {
   const [comment, setComment] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const load = async () => {
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+
+  const load = async (p = page, size = pageSize) => {
     if (!canReview) return;
+
     try {
-      const { data } = await api.get('/api/feedbacks');
-      setItems((Array.isArray(data) ? data : []).map(mapItem));
+      const { data } = await api.get('/api/feedbacks', {
+        params: {
+          pageNumber: p,
+          pageSize: size,
+        },
+      });
+
+      const parsed = parsePaged(data, mapItem);
+
+      setItems(parsed.items);
+      setPage(parsed.page);
+      setPageSize(parsed.pageSize);
+      setTotalPages(parsed.totalPages);
+      setTotalCount(parsed.totalCount);
       setError('');
     } catch (err) {
       setError(getErrorMessage(err));
@@ -42,24 +62,29 @@ export default function FeedbacksPage() {
   };
 
   useEffect(() => {
-    load();
-  }, [canReview]);
+    load(page, pageSize);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canReview, page, pageSize]);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setOk('');
+    setError('');
+
     try {
       await api.post('/api/feedbacks', {
         repairRequestId: Number(repairRequestId),
         rating: Number(rating),
         comment: comment.trim() || null,
       });
+
       setOk('Đã gửi đánh giá.');
       setRepairRequestId('');
       setComment('');
       setRating('5');
-      await load();
+
+      await load(page, pageSize);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -71,25 +96,55 @@ export default function FeedbacksPage() {
     <div className="space-y-5">
       <PageHeader
         title="Đánh giá"
-        subtitle={isCustomer ? 'Chỉ đánh giá phiếu đã hoàn tất hoặc đã trả máy' : 'Khách đánh giá sau sửa chữa'}
+        subtitle={
+          isCustomer
+            ? 'Chỉ đánh giá phiếu đã hoàn tất hoặc đã trả máy'
+            : 'Khách đánh giá sau sửa chữa'
+        }
       />
+
       {error && <Alert type="error">{error}</Alert>}
       {ok && <Alert type="success">{ok}</Alert>}
+
       {isCustomer && (
-        <form className="card p-5 space-y-3 max-w-xl" onSubmit={onSubmit}>
-          <Input label="Mã phiếu sửa chữa" value={repairRequestId} onChange={(e) => setRepairRequestId(e.target.value)} required />
+        <form
+          className="card p-5 space-y-3 max-w-xl"
+          onSubmit={onSubmit}
+        >
+          <Input
+            label="Mã phiếu sửa chữa"
+            value={repairRequestId}
+            onChange={(e) => setRepairRequestId(e.target.value)}
+            required
+          />
+
           <label className="block text-sm">
             <span className="label">Số sao (1–5)</span>
-            <select className="input" value={rating} onChange={(e) => setRating(e.target.value)}>
+            <select
+              className="input"
+              value={rating}
+              onChange={(e) => setRating(e.target.value)}
+            >
               {[1, 2, 3, 4, 5].map((n) => (
-                <option key={n} value={n}>{n}</option>
+                <option key={n} value={n}>
+                  {n}
+                </option>
               ))}
             </select>
           </label>
-          <TextArea label="Nhận xét" value={comment} onChange={(e) => setComment(e.target.value)} />
-          <Button loading={saving} type="submit">Gửi đánh giá</Button>
+
+          <TextArea
+            label="Nhận xét"
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+          />
+
+          <Button loading={saving} type="submit">
+            Gửi đánh giá
+          </Button>
         </form>
       )}
+
       {canReview && (
         <div className="card overflow-x-auto">
           <table className="w-full text-sm">
@@ -102,21 +157,60 @@ export default function FeedbacksPage() {
                 <th className="px-4 py-3">Ngày</th>
               </tr>
             </thead>
+
             <tbody>
               {items.length === 0 && (
-                <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-400">Chưa có đánh giá</td></tr>
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="px-4 py-8 text-center text-slate-400"
+                  >
+                    Chưa có đánh giá
+                  </td>
+                </tr>
               )}
+
               {items.map((f) => (
-                <tr key={f.id} className="border-b border-slate-100">
-                  <td className="px-4 py-3">#{f.repairRequestId}</td>
-                  <td className="px-4 py-3">{f.customerName}</td>
-                  <td className="px-4 py-3">{f.rating}/5</td>
-                  <td className="px-4 py-3">{f.comment || '—'}</td>
-                  <td className="px-4 py-3">{format(new Date(f.createdAt), 'dd/MM/yyyy HH:mm')}</td>
+                <tr
+                  key={f.id}
+                  className="border-b border-slate-100"
+                >
+                  <td className="px-4 py-3">
+                    #{f.repairRequestId}
+                  </td>
+                  <td className="px-4 py-3">
+                    {f.customerName}
+                  </td>
+                  <td className="px-4 py-3">
+                    {f.rating}/5
+                  </td>
+                  <td className="px-4 py-3">
+                    {f.comment || '—'}
+                  </td>
+                  <td className="px-4 py-3">
+                    {format(
+                      new Date(f.createdAt),
+                      'dd/MM/yyyy HH:mm'
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
+
+          <div className="p-4">
+            <Pagination
+              page={page}
+              totalPages={totalPages}
+              totalCount={totalCount}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
+          </div>
         </div>
       )}
     </div>
