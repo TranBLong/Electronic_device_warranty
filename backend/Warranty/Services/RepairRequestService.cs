@@ -131,6 +131,17 @@ public sealed class RepairRequestService(AppDbContext dbContext)
         repairRequest.UpdatedAt = DateTime.UtcNow;
         repairRequest.RowVersion = Guid.NewGuid();
 
+        dbContext.Notifications.Add(new Notification
+        {
+            UserId = technician.Id,
+            RepairRequestId = repairRequest.Id,
+            Type = NotificationType.TechnicianAssigned,
+            Title = "Bạn được phân công phiếu sửa chữa",
+            Message = $"Bạn vừa được phân công xử lý phiếu sửa chữa #{repairRequest.Id}.",
+            IsRead = false,
+            CreatedAt = DateTime.UtcNow
+        });
+
         try
         {
             await dbContext.SaveChangesAsync(cancellationToken);
@@ -243,6 +254,17 @@ public sealed class RepairRequestService(AppDbContext dbContext)
             OldStatus = oldStatus,
             NewStatus = request.Status,
             ChangedBy = actorId
+        });
+
+        dbContext.Notifications.Add(new Notification
+        {
+            UserId = repairRequest.WarrantyCard.CustomerId,
+            RepairRequestId = repairRequest.Id,
+            Type = NotificationType.RepairStatusChanged,
+            Title = "Trạng thái phiếu sửa chữa đã thay đổi",
+            Message = $"Phiếu sửa chữa #{repairRequest.Id} đã chuyển từ {oldStatus} sang {request.Status}.",
+            IsRead = false,
+            CreatedAt = DateTime.UtcNow
         });
 
         try
@@ -544,6 +566,17 @@ public sealed class RepairRequestService(AppDbContext dbContext)
                 OldStatus = oldStatus,
                 NewStatus = RepairRequestStatus.Cancelled,
                 ChangedBy = actorId
+            });
+
+            dbContext.Notifications.Add(new Notification
+            {
+                UserId = repairRequest.WarrantyCard.CustomerId,
+                RepairRequestId = repairRequest.Id,
+                Type = NotificationType.RepairStatusChanged,
+                Title = "Phiếu sửa chữa đã bị hủy",
+                Message = $"Phiếu sửa chữa #{repairRequest.Id} đã được hủy.",
+                IsRead = false,
+                CreatedAt = DateTime.UtcNow
             });
 
             await dbContext.SaveChangesAsync(cancellationToken);
