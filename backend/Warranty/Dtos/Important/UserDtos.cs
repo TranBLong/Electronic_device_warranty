@@ -98,6 +98,6 @@ public sealed class ChangePasswordRequest
     [System.ComponentModel.DataAnnotations.Required]
     public string CurrentPassword { get; init; } = string.Empty;
 
-    [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.MinLength(6)]
+    [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.MinLength(8), System.ComponentModel.DataAnnotations.StringLength(72)]
     public string NewPassword { get; init; } = string.Empty;
 }
