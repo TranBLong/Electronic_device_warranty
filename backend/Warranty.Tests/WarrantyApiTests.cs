@@ -439,7 +439,30 @@ public sealed class WarrantyApiTests
             repairRequest.Id,
             new ChangeRepairStatusRequest { Status = RepairRequestStatus.Completed },
             CancellationToken.None);
-        var returned = await controller.ChangeStatus(
+
+        // Technician không được tự xác nhận đã trả thiết bị.
+        var technicianReturn = await controller.ChangeStatus(
+            repairRequest.Id,
+            new ChangeRepairStatusRequest { Status = RepairRequestStatus.Returned },
+            CancellationToken.None);
+        Assert.IsType<ForbidResult>(technicianReturn.Result);
+        Assert.Equal(
+            RepairRequestStatus.Completed,
+            (await testDatabase.Context.RepairRequests.AsNoTracking().SingleAsync()).Status);
+
+        // Manager xác nhận bước trả thiết bị sau khi kỹ thuật viên hoàn tất sửa chữa.
+        var manager = NewUser("manager@example.com", UserRole.Manager);
+        testDatabase.Context.Users.Add(manager);
+        await testDatabase.Context.SaveChangesAsync();
+
+        var managerController = WithUser(
+            new RepairRequestsController(
+                testDatabase.Context,
+                new RepairRequestService(testDatabase.Context),
+                CreateAttachmentService(testDatabase.Context)),
+            manager.Id, UserRole.Manager);
+
+        var returned = await managerController.ChangeStatus(
             repairRequest.Id,
             new ChangeRepairStatusRequest { Status = RepairRequestStatus.Returned },
             CancellationToken.None);
