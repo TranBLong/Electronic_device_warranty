@@ -1,3 +1,4 @@
+
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -69,29 +70,37 @@ public sealed class WarrantyCardsController(
             "status" => query.IsDescending
                 ? cards.OrderByDescending(c => c.Status).ThenByDescending(c => c.Id)
                 : cards.OrderBy(c => c.Status).ThenBy(c => c.Id),
-            "id" => query.IsDescending ? cards.OrderByDescending(c => c.Id) : cards.OrderBy(c => c.Id),
+            "id" => query.IsDescending
+                ? cards.OrderByDescending(c => c.Id)
+                : cards.OrderBy(c => c.Id),
             _ => query.IsDescending
                 ? cards.OrderByDescending(c => c.StartDate).ThenByDescending(c => c.Id)
                 : cards.OrderBy(c => c.StartDate).ThenBy(c => c.Id)
         };
 
         var total = await cards.CountAsync(cancellationToken);
+
         var items = await cards
             .Skip(query.Skip)
             .Take(query.Take)
             .Select(card => WarrantyCardMapping.ToResponse(card))
             .ToListAsync(cancellationToken);
-        return Ok(PagedResult<WarrantyCardResponse>.Create(items, query.PageNumber, query.Take, total));
+
+        return Ok(PagedResult<WarrantyCardResponse>.Create(
+            items, query.PageNumber, query.Take, total));
     }
 
     /// <summary>Gets a warranty card by ID.</summary>
     [HttpGet("{id:int}")]
-    public async Task<ActionResult<WarrantyCardResponse>> GetById(int id, CancellationToken cancellationToken)
+    public async Task<ActionResult<WarrantyCardResponse>> GetById(
+        int id,
+        CancellationToken cancellationToken)
     {
         var card = await dbContext.WarrantyCards.AsNoTracking()
             .Include(candidate => candidate.Product)
             .Include(candidate => candidate.Customer)
             .SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
+
         if (card is null) return NotFound();
 
         if (User.IsInRole(nameof(UserRole.Customer)))
@@ -111,24 +120,73 @@ public sealed class WarrantyCardsController(
         return Ok(WarrantyCardMapping.ToResponse(card));
     }
 
-    /// <summary>Looks up warranty status by product serial number.</summary>
-    [AllowAnonymous]
+    /// <summary>
+    /// Looks up a warranty card by Serial Number.
+    /// Customers can only look up their own warranty cards.
+    /// Staff can look up cards according to their roles.
+    /// </summary>
     [HttpGet("by-serial/{serialNumber}")]
     public async Task<ActionResult<WarrantyCardLookupResponse>> LookupBySerial(
         string serialNumber,
         CancellationToken cancellationToken)
     {
-        var normalizedSerialNumber = serialNumber.Trim().ToUpperInvariant();
-        var card = await dbContext.WarrantyCards.AsNoTracking()
-            .Include(candidate => candidate.Product)
-            .SingleOrDefaultAsync(
-                candidate => candidate.Product.SerialNumber == normalizedSerialNumber,
-                cancellationToken);
-        if (card is null) return NotFound();
+        if (string.IsNullOrWhiteSpace(serialNumber))
+            return BadRequest(new ProblemDetails
+            {
+                Title = "Vui lòng nhập mã Serial Number."
+            });
 
-        var status = card.Status == WarrantyStatus.Active && card.EndDate.Date < DateTime.UtcNow.Date
+        var normalizedSerialNumber = serialNumber.Trim().ToUpperInvariant();
+
+        var cards = dbContext.WarrantyCards.AsNoTracking()
+            .Include(card => card.Product)
+            .AsQueryable();
+
+        // Khách hàng chỉ được tra cứu phiếu thuộc tài khoản của mình.
+        if (User.IsInRole(nameof(UserRole.Customer)))
+        {
+            if (!User.TryGetUserId(out var customerId))
+                return Unauthorized();
+
+            cards = cards.Where(card => card.CustomerId == customerId);
+        }
+        // Nhân viên được tra cứu theo quyền nghiệp vụ.
+        else if (!User.IsInAnyRole(
+                     nameof(UserRole.Admin),
+                     nameof(UserRole.Manager),
+                     nameof(UserRole.Receptionist),
+                     nameof(UserRole.Technician)))
+        {
+            return Forbid();
+        }
+
+        var matchedCards = await cards
+            .Where(card => card.Product.SerialNumber == normalizedSerialNumber)
+            .OrderByDescending(card => card.StartDate)
+            .ThenByDescending(card => card.Id)
+            .Take(2)
+            .ToListAsync(cancellationToken);
+
+        if (matchedCards.Count == 0)
+            return NotFound(new ProblemDetails
+            {
+                Title = "Không tìm thấy phiếu bảo hành phù hợp với Serial Number này."
+            });
+
+        // Không tự ý chọn một phiếu nếu dữ liệu đang bị trùng.
+        if (matchedCards.Count > 1)
+            return Conflict(new ProblemDetails
+            {
+                Title = "Serial Number đang có nhiều phiếu bảo hành. Vui lòng liên hệ nhân viên để kiểm tra dữ liệu."
+            });
+
+        var card = matchedCards[0];
+
+        var status = card.Status == WarrantyStatus.Active &&
+                     card.EndDate.Date < DateTime.UtcNow.Date
             ? WarrantyStatus.Expired
             : card.Status;
+
         return Ok(new WarrantyCardLookupResponse(
             card.Id,
             card.ProductId,
@@ -149,7 +207,10 @@ public sealed class WarrantyCardsController(
         var result = await warrantyCardService.CreateAsync(request, cancellationToken);
         if (!result.IsSuccess) return ServiceError<WarrantyCardResponse>(result);
 
-        return CreatedAtAction(nameof(GetById), new { id = result.Value!.Id }, result.Value);
+        return CreatedAtAction(
+            nameof(GetById),
+            new { id = result.Value!.Id },
+            result.Value);
     }
 
     /// <summary>Updates a warranty card.</summary>
@@ -161,27 +222,40 @@ public sealed class WarrantyCardsController(
         CancellationToken cancellationToken)
     {
         var result = await warrantyCardService.UpdateAsync(id, request, cancellationToken);
-        return result.IsSuccess ? Ok(result.Value) : ServiceError<WarrantyCardResponse>(result);
+
+        return result.IsSuccess
+            ? Ok(result.Value)
+            : ServiceError<WarrantyCardResponse>(result);
     }
 
     /// <summary>Voids or deletes a warranty card.</summary>
     [Authorize(Roles = "Admin,Manager,Receptionist")]
     [HttpDelete("{id:int}")]
-    public async Task<IActionResult> VoidOrDelete(int id, CancellationToken cancellationToken)
+    public async Task<IActionResult> VoidOrDelete(
+        int id,
+        CancellationToken cancellationToken)
     {
-        var card = await dbContext.WarrantyCards.SingleOrDefaultAsync(c => c.Id == id, cancellationToken);
+        var card = await dbContext.WarrantyCards
+            .SingleOrDefaultAsync(c => c.Id == id, cancellationToken);
+
         if (card is null) return NotFound();
 
-        if (await dbContext.RepairRequests.AnyAsync(r => r.WarrantyCardId == id, cancellationToken))
+        if (await dbContext.RepairRequests.AnyAsync(
+                r => r.WarrantyCardId == id, cancellationToken))
         {
-            // Soft: void instead of hard delete when referenced
+            // Soft: void instead of hard delete when referenced.
             card.Status = WarrantyStatus.Voided;
             await dbContext.SaveChangesAsync(cancellationToken);
-            return Ok(new { message = "Card voided because it has repair requests." });
+
+            return Ok(new
+            {
+                message = "Card voided because it has repair requests."
+            });
         }
 
         dbContext.WarrantyCards.Remove(card);
         await dbContext.SaveChangesAsync(cancellationToken);
+
         return NoContent();
     }
 
@@ -190,7 +264,9 @@ public sealed class WarrantyCardsController(
         {
             ServiceErrorCode.NotFound => NotFound(),
             ServiceErrorCode.Forbidden => Forbid(),
-            ServiceErrorCode.Invalid => BadRequest(new ProblemDetails { Title = result.ErrorMessage }),
-            _ => throw new InvalidOperationException("A successful result cannot be mapped to an error response.")
+            ServiceErrorCode.Invalid => BadRequest(
+                new ProblemDetails { Title = result.ErrorMessage }),
+            _ => throw new InvalidOperationException(
+                "A successful result cannot be mapped to an error response.")
         };
 }

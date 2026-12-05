@@ -1,8 +1,10 @@
+
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuthStore } from './store/authStore';
 import AppLayout from './layouts/AppLayout';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
+import WarrantyLookupPage from './pages/WarrantyLookupPage';
 import DashboardPage from './pages/DashboardPage';
 import ProductsPage from './pages/ProductsPage';
 import WarrantyCardsPage from './pages/WarrantyCardsPage';
@@ -18,18 +20,30 @@ import FeedbacksPage from './pages/FeedbacksPage';
 import AuditLogsPage from './pages/AuditLogsPage';
 import type { UserRole } from './types';
 
-function ProtectedRoute({ children, roles }: { children: React.ReactNode; roles?: UserRole[] }) {
+function ProtectedRoute({
+  children,
+  roles,
+}: {
+  children: React.ReactNode;
+  roles?: UserRole[];
+}) {
   const { isAuthenticated, user, hasRole } = useAuthStore();
+
   if (!isAuthenticated()) return <Navigate to="/login" replace />;
   if (roles && user && !hasRole(...roles)) return <Navigate to="/" replace />;
+
   return <>{children}</>;
 }
 
 export default function App() {
   return (
     <Routes>
+      {/* Các trang công khai, không yêu cầu đăng nhập */}
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
+      <Route path="/tra-cuu-bao-hanh" element={<WarrantyLookupPage />} />
+
+      {/* Các trang yêu cầu đăng nhập */}
       <Route
         path="/"
         element={
@@ -42,6 +56,7 @@ export default function App() {
         <Route path="products" element={<ProductsPage />} />
         <Route path="warranty-cards" element={<WarrantyCardsPage />} />
         <Route path="repair-requests" element={<RepairRequestsPage />} />
+
         <Route
           path="users"
           element={
@@ -50,6 +65,7 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+
         <Route
           path="parts"
           element={
@@ -58,6 +74,7 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+
         <Route
           path="categories"
           element={
@@ -66,6 +83,7 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+
         <Route
           path="service-centers"
           element={
@@ -74,6 +92,7 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+
         <Route
           path="invoices"
           element={
@@ -82,15 +101,18 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+
         <Route path="notifications" element={<NotificationsPage />} />
+
         <Route
           path="audit-logs"
           element={
-            <ProtectedRoute roles={["Admin"]}>
+            <ProtectedRoute roles={['Admin']}>
               <AuditLogsPage />
             </ProtectedRoute>
           }
         />
+
         <Route
           path="feedbacks"
           element={
@@ -99,8 +121,10 @@ export default function App() {
             </ProtectedRoute>
           }
         />
+
         <Route path="profile" element={<ProfilePage />} />
       </Route>
+
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
