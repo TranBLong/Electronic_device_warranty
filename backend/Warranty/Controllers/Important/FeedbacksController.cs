@@ -59,24 +59,73 @@ public sealed class FeedbacksController(AppDbContext db) : ControllerBase
         int repairRequestId,
         CancellationToken ct)
     {
-        var f = await db.Feedbacks
+        // 1. Kiểm tra vai trò quản trị và nhân viên.
+        var isAuthorizedStaff = User.IsInAnyRole(
+            Roles.Admin,
+            Roles.Manager,
+            Roles.Receptionist
+        );
+
+        var isCustomer = User.IsInRole(Roles.Customer);
+        var isTechnician = User.IsInRole(Roles.Technician);
+
+        // Không cho phép những vai trò không được hỗ trợ.
+        if (!isAuthorizedStaff && !isCustomer && !isTechnician)
+            return Forbid();
+
+        // 2. Lấy thông tin phiếu sửa chữa.
+        var repairRequest = await db.RepairRequests
             .AsNoTracking()
-            .Include(x => x.Customer)
+            .Include(r => r.WarrantyCard)
             .SingleOrDefaultAsync(
-                x => x.RepairRequestId == repairRequestId,
+                r => r.Id == repairRequestId,
                 ct
             );
 
-        if (f is null) return NotFound();
+        if (repairRequest is null)
+            return NotFound();
+
+        // 3. Kiểm tra quyền sở hữu.
+        if (!isAuthorizedStaff)
+        {
+            if (!User.TryGetUserId(out var userId))
+                return Unauthorized();
+
+            // Customer chỉ được xem phiếu sửa chữa của mình.
+            if (isCustomer &&
+                repairRequest.WarrantyCard.CustomerId != userId)
+            {
+                return Forbid();
+            }
+
+            // Technician chỉ được xem phiếu được giao cho mình.
+            if (isTechnician &&
+                repairRequest.TechnicianId != userId)
+            {
+                return Forbid();
+            }
+        }
+
+        // 4. Chỉ sau khi xác thực quyền mới lấy dữ liệu Feedback.
+        var feedback = await db.Feedbacks
+            .AsNoTracking()
+            .Include(f => f.Customer)
+            .SingleOrDefaultAsync(
+                f => f.RepairRequestId == repairRequestId,
+                ct
+            );
+
+        if (feedback is null)
+            return NotFound();
 
         return Ok(new FeedbackResponse(
-            f.Id,
-            f.RepairRequestId,
-            f.CustomerId,
-            f.Customer.FullName,
-            f.Rating,
-            f.Comment,
-            f.CreatedAt
+            feedback.Id,
+            feedback.RepairRequestId,
+            feedback.CustomerId,
+            feedback.Customer.FullName,
+            feedback.Rating,
+            feedback.Comment,
+            feedback.CreatedAt
         ));
     }
 
@@ -103,7 +152,8 @@ public sealed class FeedbacksController(AppDbContext db) : ControllerBase
                 ct
             );
 
-        if (rr is null) return NotFound();
+        if (rr is null)
+            return NotFound();
 
         if (rr.WarrantyCard.CustomerId != uid)
             return Forbid();
