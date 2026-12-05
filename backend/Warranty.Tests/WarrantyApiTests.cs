@@ -661,6 +661,11 @@ public sealed class WarrantyApiTests
             testDatabase.Context,
             new WarrantyCardService(testDatabase.Context));
 
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext()
+        };
+
         var result = await controller.LookupBySerial(product.SerialNumber.ToLowerInvariant(), CancellationToken.None);
 
         var response = Assert.IsType<WarrantyCardLookupResponse>(
@@ -811,10 +816,10 @@ public sealed class WarrantyApiTests
         Name = "Laptop",
         Brand = "Example",
         Model = "X1",
-        SerialNumber = Guid.NewGuid().ToString("N"),
+        SerialNumber = Guid.NewGuid().ToString("N").ToUpperInvariant(),
         WarrantyMonths = 12
     };
-
+    
     private static async Task<(RepairRequest Request, RepairRequestsController Controller, string ContentRoot)>
         CreateAttachmentSetupAsync(AppDbContext dbContext, long maxFileSizeBytes = 10 * 1024 * 1024)
     {

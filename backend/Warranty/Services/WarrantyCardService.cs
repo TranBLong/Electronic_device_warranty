@@ -1,3 +1,4 @@
+
 using Microsoft.EntityFrameworkCore;
 using Warranty.Data;
 using Warranty.Dtos;
@@ -19,11 +20,27 @@ public sealed class WarrantyCardService(AppDbContext dbContext) : IWarrantyCardS
         }
 
         var product = await dbContext.Products.SingleOrDefaultAsync(
-            candidate => candidate.Id == request.ProductId, cancellationToken);
+            candidate => candidate.Id == request.ProductId,
+            cancellationToken);
+
         if (product is null)
         {
             return ServiceResult<WarrantyCardResponse>.Failure(
                 ServiceErrorCode.Invalid, "Product was not found.");
+        }
+
+        // Kiểm tra sản phẩm đã có thẻ bảo hành chưa.
+        // Thẻ Voided không được tính là thẻ đang tồn tại.
+        var hasExistingCard = await dbContext.WarrantyCards.AnyAsync(
+            card => card.ProductId == product.Id &&
+                    card.Status != WarrantyStatus.Voided,
+            cancellationToken);
+
+        if (hasExistingCard)
+        {
+            return ServiceResult<WarrantyCardResponse>.Failure(
+                ServiceErrorCode.Invalid,
+                "Sản phẩm đã có thẻ bảo hành.");
         }
 
         var customer = await dbContext.Users.SingleOrDefaultAsync(
@@ -31,13 +48,18 @@ public sealed class WarrantyCardService(AppDbContext dbContext) : IWarrantyCardS
                          candidate.Role == UserRole.Customer &&
                          candidate.IsActive,
             cancellationToken);
+
         if (customer is null)
         {
             return ServiceResult<WarrantyCardResponse>.Failure(
-                ServiceErrorCode.Invalid, "An active Customer account is required.");
+                ServiceErrorCode.Invalid,
+                "An active Customer account is required.");
         }
 
-        var startDate = DateTime.SpecifyKind(request.StartDate.Date, DateTimeKind.Utc);
+        var startDate = DateTime.SpecifyKind(
+            request.StartDate.Date,
+            DateTimeKind.Utc);
+
         var card = new WarrantyCard
         {
             ProductId = product.Id,
@@ -48,9 +70,13 @@ public sealed class WarrantyCardService(AppDbContext dbContext) : IWarrantyCardS
             Product = product,
             Customer = customer
         };
+
         dbContext.WarrantyCards.Add(card);
+
         await dbContext.SaveChangesAsync(cancellationToken);
-        return ServiceResult<WarrantyCardResponse>.Success(WarrantyCardMapping.ToResponse(card));
+
+        return ServiceResult<WarrantyCardResponse>.Success(
+            WarrantyCardMapping.ToResponse(card));
     }
 
     public async Task<ServiceResult<WarrantyCardResponse>> UpdateAsync(
@@ -61,11 +87,15 @@ public sealed class WarrantyCardService(AppDbContext dbContext) : IWarrantyCardS
         var card = await dbContext.WarrantyCards
             .Include(candidate => candidate.Product)
             .Include(candidate => candidate.Customer)
-            .SingleOrDefaultAsync(candidate => candidate.Id == warrantyCardId, cancellationToken);
+            .SingleOrDefaultAsync(
+                candidate => candidate.Id == warrantyCardId,
+                cancellationToken);
+
         if (card is null)
         {
             return ServiceResult<WarrantyCardResponse>.Failure(
-                ServiceErrorCode.NotFound, "Warranty card was not found.");
+                ServiceErrorCode.NotFound,
+                "Warranty card was not found.");
         }
 
         if (request.Status is not null)
@@ -73,7 +103,8 @@ public sealed class WarrantyCardService(AppDbContext dbContext) : IWarrantyCardS
             if (!Enum.IsDefined(request.Status.Value))
             {
                 return ServiceResult<WarrantyCardResponse>.Failure(
-                    ServiceErrorCode.Invalid, "Invalid warranty status.");
+                    ServiceErrorCode.Invalid,
+                    "Invalid warranty status.");
             }
 
             card.Status = request.Status.Value;
@@ -81,24 +112,34 @@ public sealed class WarrantyCardService(AppDbContext dbContext) : IWarrantyCardS
 
         if (request.StartDate is not null)
         {
-            card.StartDate = DateTime.SpecifyKind(request.StartDate.Value.Date, DateTimeKind.Utc);
-            card.EndDate = card.StartDate.AddMonths(card.Product.WarrantyMonths);
+            card.StartDate = DateTime.SpecifyKind(
+                request.StartDate.Value.Date,
+                DateTimeKind.Utc);
+
+            card.EndDate = card.StartDate.AddMonths(
+                card.Product.WarrantyMonths);
         }
 
         if (request.EndDate is not null)
         {
-            var end = DateTime.SpecifyKind(request.EndDate.Value.Date, DateTimeKind.Utc);
+            var end = DateTime.SpecifyKind(
+                request.EndDate.Value.Date,
+                DateTimeKind.Utc);
+
             if (end < card.StartDate)
             {
                 return ServiceResult<WarrantyCardResponse>.Failure(
-                    ServiceErrorCode.Invalid, "End date must be on or after start date.");
+                    ServiceErrorCode.Invalid,
+                    "End date must be on or after start date.");
             }
 
             card.EndDate = end;
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
-        return ServiceResult<WarrantyCardResponse>.Success(WarrantyCardMapping.ToResponse(card));
+
+        return ServiceResult<WarrantyCardResponse>.Success(
+            WarrantyCardMapping.ToResponse(card));
     }
 }
 
@@ -113,7 +154,8 @@ internal static class WarrantyCardMapping
         card.Customer.FullName,
         card.StartDate,
         card.EndDate,
-        card.Status == WarrantyStatus.Active && card.EndDate.Date < DateTime.UtcNow.Date
+        card.Status == WarrantyStatus.Active &&
+        card.EndDate.Date < DateTime.UtcNow.Date
             ? WarrantyStatus.Expired
             : card.Status);
 }
