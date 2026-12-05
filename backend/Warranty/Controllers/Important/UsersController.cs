@@ -294,15 +294,43 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
         [FromBody] ChangePasswordRequest request,
         CancellationToken cancellationToken)
     {
-        if (!User.TryGetUserId(out var userId)) return Unauthorized();
-        if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 6)
-            return BadRequest(new ProblemDetails { Title = "New password must be at least 6 characters." });
+        if (!User.TryGetUserId(out var userId))
+            return Unauthorized();
 
-        var user = await dbContext.Users.SingleAsync(u => u.Id == userId, cancellationToken);
+        if (string.IsNullOrWhiteSpace(request.NewPassword) ||
+            request.NewPassword.Length < 8)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Title = "New password must be at least 8 characters."
+            });
+        }
+
+        if (!PasswordHashing.CanHash(request.NewPassword))
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Title = "Password cannot exceed 72 UTF-8 bytes."
+            });
+        }
+
+        var user = await dbContext.Users.SingleAsync(
+            u => u.Id == userId,
+            cancellationToken);
+
         if (!PasswordHashing.Verify(request.CurrentPassword, user.PasswordHash))
-            return BadRequest(new ProblemDetails { Title = "Current password is incorrect." });
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Title = "Current password is incorrect."
+            });
+        }
 
         user.PasswordHash = PasswordHashing.Hash(request.NewPassword);
+
+        // Thu hồi tất cả refresh token cũ sau khi đổi mật khẩu.
+        await RevokeRefreshTokensAsync(userId, cancellationToken);
+
         await dbContext.SaveChangesAsync(cancellationToken);
         return NoContent();
     }

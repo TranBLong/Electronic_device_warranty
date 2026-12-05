@@ -153,6 +153,18 @@ public sealed class InvoicesController(AppDbContext db) : ControllerBase
                 });
             }
 
+            // Chỉ lập hóa đơn sau khi công việc sửa chữa đã hoàn tất.
+            // Phiếu Returned vẫn hợp lệ vì công việc đã hoàn thành trước đó.
+            if (rr.Status is not (
+                RepairRequestStatus.Completed or
+                RepairRequestStatus.Returned))
+            {
+                return BadRequest(new ProblemDetails
+                {
+                    Title = "An invoice can only be created for a Completed or Returned repair request."
+                });
+            }
+
             // Không cho phép tạo hóa đơn trùng.
             if (await db.Invoices.AnyAsync(
                 i => i.RepairRequestId == req.RepairRequestId,
@@ -187,8 +199,14 @@ public sealed class InvoicesController(AppDbContext db) : ControllerBase
                 PartsTotal = partsTotal,
                 LaborTotal = labor,
                 TotalAmount = partsTotal + labor,
-                Status = InvoiceStatus.Unpaid,
-                IssuedAt = DateTime.UtcNow
+                // Hóa đơn 0 đồng được xem là đã thanh toán, không cần tạo Payment.
+                Status = partsTotal + labor == 0
+                    ? InvoiceStatus.Paid
+                    : InvoiceStatus.Unpaid,
+                IssuedAt = DateTime.UtcNow,
+                PaidAt = partsTotal + labor == 0
+                    ? DateTime.UtcNow
+                    : null
             };
 
             // Đánh dấu phiếu sửa chữa đã được cập nhật.

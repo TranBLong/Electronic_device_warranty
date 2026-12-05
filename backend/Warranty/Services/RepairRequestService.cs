@@ -46,6 +46,22 @@ public sealed class RepairRequestService(AppDbContext dbContext)
                 "Repair requests require an active, unexpired warranty.");
         }
 
+        // Một thẻ chỉ được có một phiếu chưa kết thúc tại cùng một thời điểm.
+        // Completed vẫn được xem là đang mở cho đến khi thiết bị được trả khách.
+        var hasOpenRepairRequest = await dbContext.RepairRequests.AnyAsync(
+            candidate =>
+                candidate.WarrantyCardId == warrantyCard.Id &&
+                candidate.Status != RepairRequestStatus.Returned &&
+                candidate.Status != RepairRequestStatus.Cancelled,
+            cancellationToken);
+
+        if (hasOpenRepairRequest)
+        {
+            return Failure<RepairRequestResponse>(
+                ServiceErrorCode.Conflict,
+                "This warranty card already has an open repair request.");
+        }
+
         var repairRequest = new RepairRequest
         {
             WarrantyCardId = warrantyCard.Id,
@@ -87,6 +103,16 @@ public sealed class RepairRequestService(AppDbContext dbContext)
                 "Repair request was not found.");
         }
 
+        // Chỉ được phân công khi phiếu còn trong quy trình tiếp nhận/sửa chữa.
+        if (repairRequest.Status is not (
+            RepairRequestStatus.Received or
+            RepairRequestStatus.InProgress))
+        {
+            return Failure<RepairRequestResponse>(
+                ServiceErrorCode.Invalid,
+                "A technician can only be assigned to a Received or InProgress request.");
+        }
+
         var technician = await dbContext.Users.SingleOrDefaultAsync(
             user => user.Id == technicianId &&
                     user.Role == UserRole.Technician &&
@@ -104,6 +130,17 @@ public sealed class RepairRequestService(AppDbContext dbContext)
         repairRequest.Technician = technician;
         repairRequest.UpdatedAt = DateTime.UtcNow;
         repairRequest.RowVersion = Guid.NewGuid();
+
+        dbContext.Notifications.Add(new Notification
+        {
+            UserId = technician.Id,
+            RepairRequestId = repairRequest.Id,
+            Type = NotificationType.TechnicianAssigned,
+            Title = "Bạn được phân công phiếu sửa chữa",
+            Message = $"Bạn vừa được phân công xử lý phiếu sửa chữa #{repairRequest.Id}.",
+            IsRead = false,
+            CreatedAt = DateTime.UtcNow
+        });
 
         try
         {
@@ -162,14 +199,6 @@ public sealed class RepairRequestService(AppDbContext dbContext)
                 "The repair request already has this status.");
         }
 
-        if (request.Status == RepairRequestStatus.Returned &&
-            repairRequest.Status != RepairRequestStatus.Completed)
-        {
-            return Failure<RepairRequestResponse>(
-                ServiceErrorCode.Invalid,
-                "A repair request can be returned only after completion.");
-        }
-
         if (repairRequest.Status is
             RepairRequestStatus.Returned or
             RepairRequestStatus.Cancelled)
@@ -177,6 +206,41 @@ public sealed class RepairRequestService(AppDbContext dbContext)
             return Failure<RepairRequestResponse>(
                 ServiceErrorCode.Invalid,
                 "A terminal repair request cannot change status.");
+        }
+
+        // Hủy phiếu phải đi qua CancelAsync để hoàn kho và ghi lịch sử.
+        if (request.Status == RepairRequestStatus.Cancelled)
+        {
+            return Failure<RepairRequestResponse>(
+                ServiceErrorCode.Invalid,
+                "Use the dedicated cancellation operation to cancel a repair request.");
+        }
+
+        // Quy trình hợp lệ: Received -> InProgress -> Completed -> Returned.
+        var isValidTransition =
+            (repairRequest.Status == RepairRequestStatus.Received &&
+             request.Status == RepairRequestStatus.InProgress) ||
+            (repairRequest.Status == RepairRequestStatus.InProgress &&
+             request.Status == RepairRequestStatus.Completed) ||
+            (repairRequest.Status == RepairRequestStatus.Completed &&
+             request.Status == RepairRequestStatus.Returned);
+
+        if (!isValidTransition)
+        {
+            return Failure<RepairRequestResponse>(
+                ServiceErrorCode.Invalid,
+                $"Invalid status transition: {repairRequest.Status} -> {request.Status}.");
+        }
+
+        // Technician chỉ được bắt đầu hoặc hoàn tất công việc sửa chữa.
+        // Việc xác nhận trả thiết bị thuộc bộ phận tiếp nhận/quản lý.
+        if (isTechnician &&
+            !isManagerOrAdmin &&
+            request.Status == RepairRequestStatus.Returned)
+        {
+            return Failure<RepairRequestResponse>(
+                ServiceErrorCode.Forbidden,
+                "Technicians cannot mark a repair request as Returned.");
         }
 
         var oldStatus = repairRequest.Status;
@@ -190,6 +254,17 @@ public sealed class RepairRequestService(AppDbContext dbContext)
             OldStatus = oldStatus,
             NewStatus = request.Status,
             ChangedBy = actorId
+        });
+
+        dbContext.Notifications.Add(new Notification
+        {
+            UserId = repairRequest.WarrantyCard.CustomerId,
+            RepairRequestId = repairRequest.Id,
+            Type = NotificationType.RepairStatusChanged,
+            Title = "Trạng thái phiếu sửa chữa đã thay đổi",
+            Message = $"Phiếu sửa chữa #{repairRequest.Id} đã chuyển từ {oldStatus} sang {request.Status}.",
+            IsRead = false,
+            CreatedAt = DateTime.UtcNow
         });
 
         try
@@ -491,6 +566,17 @@ public sealed class RepairRequestService(AppDbContext dbContext)
                 OldStatus = oldStatus,
                 NewStatus = RepairRequestStatus.Cancelled,
                 ChangedBy = actorId
+            });
+
+            dbContext.Notifications.Add(new Notification
+            {
+                UserId = repairRequest.WarrantyCard.CustomerId,
+                RepairRequestId = repairRequest.Id,
+                Type = NotificationType.RepairStatusChanged,
+                Title = "Phiếu sửa chữa đã bị hủy",
+                Message = $"Phiếu sửa chữa #{repairRequest.Id} đã được hủy.",
+                IsRead = false,
+                CreatedAt = DateTime.UtcNow
             });
 
             await dbContext.SaveChangesAsync(cancellationToken);
