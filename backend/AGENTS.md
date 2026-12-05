@@ -1,18 +1,79 @@
+
 # Backend guidance
 
 ## Current implementation
 
-This .NET 10 ASP.NET Core API uses EF Core and SQL Server. Implemented areas include:
+This project uses .NET 10, ASP.NET Core, Entity Framework Core
+and SQL Server.
 
-- Authentication, user profiles, roles, and refresh-token rotation.
-- Products, categories, warranty cards, and repair requests, including status history, parts, and attachments.
-- Service centers, invoices, payments, notifications, customer feedback, dashboard reports, and warranty-expiry notifications.
+Implemented areas include:
 
-The EF model is defined by `Data/AppDbContext.cs`; API behavior is implemented in `Warranty/Controllers/Important/` and `Warranty/Services/`. Keep documentation aligned with the actual controllers, models, and database seeder. There is no AuditLog feature.
+- Authentication, user profiles and refresh-token rotation.
+- Products, categories and warranty cards.
+- Repair requests, status history, parts and attachments.
+- Service centers, invoices and payments.
+- Notifications and customer feedback.
+- Dashboard reports and warranty-expiry notifications.
+- AuditLog recording and audit-log management APIs.
+
+The EF model is defined in `Data/AppDbContext.cs`.
+
+API controllers are located in:
+`Warranty/Controllers/Important/`
+
+Business services are located in:
+`Warranty/Services/`
+
+Middleware components are located in:
+`Warranty/Middlewares/`
+
+Keep documentation aligned with the actual implementation.
+
+## AuditLog
+
+AuditLog is implemented.
+
+- Entity: `Warranty/Models/Complete/AuditLog.cs`
+- DbSet: `AppDbContext.AuditLogs`
+- Controller: `Warranty/Controllers/Important/AuditLogsController.cs`
+- Database migration: `20261204172751_AddAuditLogs`
+
+Do not assume that AuditLog is absent.
+
+Never record passwords, password hashes, refresh tokens,
+access tokens or other sensitive authentication data.
+
+UserName must not exceed 150 characters.
+UserAgent must not exceed 500 characters.
+
+Do not silently truncate audit information.
 
 ## Database changes
 
-- Add schema changes as new EF Core migrations; do not edit or remove migrations already applied to a database.
-- Keep development seed accounts and passwords in sync with `Data/DatabaseSeeder.cs`.
-- The baseline demo seed runs only in Development and only when the Users table is empty.
-- Do not add credentials, password hashes, refresh tokens, or database dumps to source control.
+- Use EF Core migrations for schema changes.
+- Never edit or remove migrations already applied to a database.
+- Keep entity configuration and migrations synchronized.
+- Preserve existing foreign-key relationships and unique constraints.
+- Validate input before saving data.
+- Handle SQL Server unique constraint violations appropriately.
+- Use transactions when multiple business operations must succeed together.
+
+## Security
+
+- Never commit credentials or connection strings containing secrets.
+- Never commit password hashes, refresh tokens or database dumps.
+- Verify authorization and ownership before modifying records.
+- Do not expose internal exception details in production.
+- Keep development seed accounts synchronized with
+  `Data/DatabaseSeeder.cs`.
+
+## Testing
+
+After changing backend code, run:
+
+1. `dotnet build`
+2. `dotnet test`
+3. Relevant API integration tests.
+
+Do not claim that a feature is tested unless the tests
+have actually been executed.

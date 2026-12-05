@@ -1,5 +1,7 @@
+
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Warranty.Constants;
 using Warranty.Data;
@@ -13,75 +15,114 @@ namespace Warranty.Controllers;
 [Route("api/service-centers")]
 public sealed class ServiceCentersController(AppDbContext dbContext) : ControllerBase
 {
-    /// <summary>Lists active service centers.</summary>
     [HttpGet]
     public async Task<ActionResult<PagedResult<ServiceCenterResponse>>> GetAll(
         [FromQuery] QueryParameters query,
         CancellationToken cancellationToken)
     {
         var centers = dbContext.ServiceCenters.AsNoTracking()
-            .Where(center => center.IsActive)
-            .AsQueryable();
+            .Where(center => center.IsActive);
+
         if (query.NormalizedKeyword is { } term)
+        {
             centers = centers.Where(center =>
                 center.Name.ToLower().Contains(term) ||
                 center.Address.ToLower().Contains(term) ||
-                (center.Phone != null && center.Phone.ToLower().Contains(term)));
+                (center.Phone != null &&
+                 center.Phone.ToLower().Contains(term)));
+        }
 
         centers = (query.SortBy?.ToLowerInvariant()) switch
         {
             "address" => query.IsDescending
-                ? centers.OrderByDescending(center => center.Address).ThenByDescending(center => center.Id)
-                : centers.OrderBy(center => center.Address).ThenBy(center => center.Id),
+                ? centers.OrderByDescending(c => c.Address).ThenByDescending(c => c.Id)
+                : centers.OrderBy(c => c.Address).ThenBy(c => c.Id),
+
             "created" or "createdat" => query.IsDescending
-                ? centers.OrderByDescending(center => center.CreatedAt).ThenByDescending(center => center.Id)
-                : centers.OrderBy(center => center.CreatedAt).ThenBy(center => center.Id),
+                ? centers.OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id)
+                : centers.OrderBy(c => c.CreatedAt).ThenBy(c => c.Id),
+
             "id" => query.IsDescending
-                ? centers.OrderByDescending(center => center.Id)
-                : centers.OrderBy(center => center.Id),
+                ? centers.OrderByDescending(c => c.Id)
+                : centers.OrderBy(c => c.Id),
+
             _ => query.IsDescending
-                ? centers.OrderByDescending(center => center.Name).ThenByDescending(center => center.Id)
-                : centers.OrderBy(center => center.Name).ThenBy(center => center.Id)
+                ? centers.OrderByDescending(c => c.Name).ThenByDescending(c => c.Id)
+                : centers.OrderBy(c => c.Name).ThenBy(c => c.Id)
         };
 
         var total = await centers.CountAsync(cancellationToken);
-        var items = await centers.Skip(query.Skip).Take(query.Take)
-            .Select(c => new ServiceCenterResponse(c.Id, c.Name, c.Address, c.Phone, c.IsActive, c.CreatedAt))
+
+        var items = await centers
+            .Skip(query.Skip)
+            .Take(query.Take)
+            .Select(c => new ServiceCenterResponse(
+                c.Id, c.Name, c.Address, c.Phone, c.IsActive, c.CreatedAt))
             .ToListAsync(cancellationToken);
-        return Ok(PagedResult<ServiceCenterResponse>.Create(items, query.PageNumber, query.Take, total));
+
+        return Ok(PagedResult<ServiceCenterResponse>.Create(
+            items, query.PageNumber, query.Take, total));
     }
 
-    /// <summary>Gets a service center by ID.</summary>
     [HttpGet("{id:int}")]
-    public async Task<ActionResult<ServiceCenterResponse>> GetById(int id, CancellationToken cancellationToken)
+    public async Task<ActionResult<ServiceCenterResponse>> GetById(
+        int id,
+        CancellationToken cancellationToken)
     {
         var center = await dbContext.ServiceCenters.AsNoTracking()
             .SingleOrDefaultAsync(c => c.Id == id, cancellationToken);
-        if (center is null) return NotFound();
-        return Ok(new ServiceCenterResponse(center.Id, center.Name, center.Address, center.Phone, center.IsActive, center.CreatedAt));
+
+        if (center is null)
+            return NotFound();
+
+        return Ok(ToResponse(center));
     }
 
-    /// <summary>Creates a service center.</summary>
     [HttpPost]
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<ServiceCenterResponse>> Create(
         [FromBody] ServiceCenterRequest request,
         CancellationToken cancellationToken)
     {
+        var name = request.Name.Trim();
+
+        if (await dbContext.ServiceCenters.AnyAsync(
+            c => c.Name == name, cancellationToken))
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Service center name already exists."
+            });
+        }
+
         var center = new ServiceCenter
         {
-            Name = request.Name.Trim(),
+            Name = name,
             Address = request.Address.Trim(),
             Phone = request.Phone?.Trim(),
             IsActive = true
         };
+
         dbContext.ServiceCenters.Add(center);
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return CreatedAtAction(nameof(GetById), new { id = center.Id },
-            new ServiceCenterResponse(center.Id, center.Name, center.Address, center.Phone, center.IsActive, center.CreatedAt));
+
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Service center name already exists."
+            });
+        }
+
+        return CreatedAtAction(
+            nameof(GetById),
+            new { id = center.Id },
+            ToResponse(center));
     }
 
-    /// <summary>Updates a service center.</summary>
     [HttpPut("{id:int}")]
     [Authorize(Roles = "Admin,Manager")]
     public async Task<ActionResult<ServiceCenterResponse>> Update(
@@ -89,37 +130,99 @@ public sealed class ServiceCentersController(AppDbContext dbContext) : Controlle
         [FromBody] ServiceCenterRequest request,
         CancellationToken cancellationToken)
     {
-        var center = await dbContext.ServiceCenters.SingleOrDefaultAsync(c => c.Id == id, cancellationToken);
-        if (center is null) return NotFound();
-        center.Name = request.Name.Trim();
+        var center = await dbContext.ServiceCenters
+            .SingleOrDefaultAsync(c => c.Id == id, cancellationToken);
+
+        if (center is null)
+            return NotFound();
+
+        var name = request.Name.Trim();
+
+        var duplicate = await dbContext.ServiceCenters.AnyAsync(
+            c => c.Id != id && c.Name == name,
+            cancellationToken);
+
+        if (duplicate)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Service center name already exists."
+            });
+        }
+
+        center.Name = name;
         center.Address = request.Address.Trim();
         center.Phone = request.Phone?.Trim();
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return Ok(new ServiceCenterResponse(center.Id, center.Name, center.Address, center.Phone, center.IsActive, center.CreatedAt));
+
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Service center name already exists."
+            });
+        }
+
+        return Ok(ToResponse(center));
     }
 
-    /// <summary>Deactivates a service center.</summary>
     [HttpDelete("{id:int}")]
     [Authorize(Policy = Policies.CanManageServiceCenters)]
-    public async Task<IActionResult> Deactivate(int id, CancellationToken cancellationToken)
+    public async Task<IActionResult> Deactivate(
+        int id,
+        CancellationToken cancellationToken)
     {
-        var center = await dbContext.ServiceCenters.SingleOrDefaultAsync(c => c.Id == id, cancellationToken);
-        if (center is null) return NotFound();
+        var center = await dbContext.ServiceCenters
+            .SingleOrDefaultAsync(c => c.Id == id, cancellationToken);
+
+        if (center is null)
+            return NotFound();
+
         center.IsActive = false;
         await dbContext.SaveChangesAsync(cancellationToken);
+
         return NoContent();
     }
+
+    private static ServiceCenterResponse ToResponse(ServiceCenter center) =>
+        new(
+            center.Id,
+            center.Name,
+            center.Address,
+            center.Phone,
+            center.IsActive,
+            center.CreatedAt);
+
+    private static bool IsUniqueViolation(DbUpdateException exception) =>
+        exception.InnerException is SqlException
+        {
+            Number: 2601 or 2627
+        };
 }
 
 public sealed class ServiceCenterRequest
 {
-    [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.StringLength(200)]
+    [System.ComponentModel.DataAnnotations.Required]
+    [System.ComponentModel.DataAnnotations.StringLength(
+        200, MinimumLength = 1)]
     public string Name { get; init; } = string.Empty;
-    [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.StringLength(500)]
+
+    [System.ComponentModel.DataAnnotations.Required]
+    [System.ComponentModel.DataAnnotations.StringLength(
+        500, MinimumLength = 1)]
     public string Address { get; init; } = string.Empty;
+
     [System.ComponentModel.DataAnnotations.StringLength(30)]
     public string? Phone { get; init; }
 }
 
 public sealed record ServiceCenterResponse(
-    int Id, string Name, string Address, string? Phone, bool IsActive, DateTime CreatedAt);
+    int Id,
+    string Name,
+    string Address,
+    string? Phone,
+    bool IsActive,
+    DateTime CreatedAt);

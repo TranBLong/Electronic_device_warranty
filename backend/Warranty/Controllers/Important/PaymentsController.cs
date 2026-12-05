@@ -50,26 +50,21 @@ public sealed class PaymentsController(
             return Unauthorized();
 
         if (req.Amount <= 0)
-        {
             return BadRequest(new ProblemDetails
             {
                 Title = "Amount must be positive."
             });
-        }
 
         if (!Enum.IsDefined(req.Method))
-        {
             return BadRequest(new ProblemDetails
             {
                 Title = "Payment method is invalid."
             });
-        }
 
         await using var transaction =
             await db.Database.BeginTransactionAsync(ct);
 
-        Invoice invoice;
-
+        Invoice? invoice;
         Payment payment;
 
         try
@@ -83,15 +78,19 @@ public sealed class PaymentsController(
             if (invoice is null)
                 return NotFound();
 
+            if (invoice.Status == InvoiceStatus.Paid)
+                return Conflict(new ProblemDetails
+                {
+                    Title = "Invoice has already been paid."
+                });
+
             var paidSoFar = invoice.Payments.Sum(p => p.Amount);
 
             if (paidSoFar + req.Amount > invoice.TotalAmount)
-            {
                 return BadRequest(new ProblemDetails
                 {
                     Title = "Payment exceeds invoice total."
                 });
-            }
 
             payment = new Payment
             {
@@ -117,7 +116,6 @@ public sealed class PaymentsController(
                 invoice.Status = InvoiceStatus.PartiallyPaid;
             }
 
-            // Thay đổi token để EF Core kiểm tra concurrency.
             invoice.RowVersion = Guid.NewGuid();
 
             await db.SaveChangesAsync(ct);
@@ -133,16 +131,24 @@ public sealed class PaymentsController(
             });
         }
 
-        // Chỉ gửi thông báo sau khi transaction đã commit.
         var customerId = invoice.RepairRequest.WarrantyCard.CustomerId;
 
-        await notifications.NotifyAsync(
-            customerId,
-            "Thanh toán đã ghi nhận",
-            $"Hóa đơn {invoice.InvoiceNumber}: đã nhận {req.Amount:N0} đ qua {req.Method}.",
-            NotificationType.Payment,
-            invoice.RepairRequestId,
-            ct);
+        // Thông báo sau khi transaction đã commit.
+        try
+        {
+            await notifications.NotifyAsync(
+                customerId,
+                "Thanh toán đã ghi nhận",
+                $"Hóa đơn {invoice.InvoiceNumber}: đã nhận {req.Amount:N0} đ qua {req.Method}.",
+                NotificationType.Payment,
+                invoice.RepairRequestId,
+                ct);
+        }
+        catch (Exception)
+        {
+            // Không làm thao tác thanh toán đã thành công
+            // bị trả về lỗi chỉ vì gửi thông báo thất bại.
+        }
 
         var staff = await db.Users.AsNoTracking()
             .SingleAsync(u => u.Id == staffId, ct);
@@ -163,9 +169,18 @@ public sealed class PaymentsController(
 
 public sealed class CreatePaymentRequest
 {
+    [System.ComponentModel.DataAnnotations.Range(1, int.MaxValue)]
     public int InvoiceId { get; init; }
+
+    [System.ComponentModel.DataAnnotations.Range(
+        typeof(decimal), "0.01", "9999999999999999")]
     public decimal Amount { get; init; }
+
+    [System.ComponentModel.DataAnnotations.EnumDataType(
+        typeof(PaymentMethod))]
     public PaymentMethod Method { get; init; } = PaymentMethod.Cash;
+
+    [System.ComponentModel.DataAnnotations.StringLength(500)]
     public string? Note { get; init; }
 }
 
