@@ -136,6 +136,22 @@ public sealed class WarrantyCardService(AppDbContext dbContext) : IWarrantyCardS
             card.EndDate = end;
         }
 
+        // Chỉ tự kích hoạt lại thẻ Expired khi ngày hết hạn mới còn hiệu lực.
+        // Thẻ Voided là thẻ đã bị vô hiệu hóa và không được tự kích hoạt.
+        if (card.Status == WarrantyStatus.Expired)
+        {
+            card.Status = card.EndDate.Date >= DateTime.UtcNow.Date
+                ? WarrantyStatus.Active
+                : WarrantyStatus.Expired;
+        }
+
+        // Không cho phép đặt Active cho thẻ có ngày hết hạn trong quá khứ.
+        if (card.Status == WarrantyStatus.Active &&
+            card.EndDate.Date < DateTime.UtcNow.Date)
+        {
+            card.Status = WarrantyStatus.Expired;
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
 
         return ServiceResult<WarrantyCardResponse>.Success(
