@@ -174,8 +174,12 @@ public sealed class RepairRequestsController(
         CancellationToken cancellationToken)
     {
         var repairRequest = await GetRequestQuery(tracking: true)
-            .SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
-        if (repairRequest is null) return NotFound();
+            .SingleOrDefaultAsync(
+                r => r.Id == id,
+                cancellationToken);
+
+        if (repairRequest is null)
+            return NotFound();
 
         if (!string.IsNullOrWhiteSpace(request.Description))
         {
@@ -183,9 +187,26 @@ public sealed class RepairRequestsController(
         }
 
         repairRequest.UpdatedAt = DateTime.UtcNow;
+
+        // Tạo RowVersion mới để phát hiện cập nhật đồng thời.
         repairRequest.RowVersion = Guid.NewGuid();
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return Ok(RepairRequestMapping.ToResponse(repairRequest));
+
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+
+            return Ok(
+                RepairRequestMapping.ToResponse(repairRequest)
+            );
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "This repair request has been modified by another user. Please reload and try again.",
+                Status = StatusCodes.Status409Conflict
+            });
+        }
     }
 
     /// <summary>Cancels a repair request and restores its part stock.</summary>

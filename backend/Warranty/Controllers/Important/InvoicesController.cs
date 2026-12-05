@@ -70,7 +70,6 @@ public sealed class InvoicesController(AppDbContext db) : ControllerBase
         int id,
         CancellationToken ct)
     {
-        // 1. Kiểm tra vai trò.
         var canManageBilling = User.IsInAnyRole(
             Roles.Admin,
             Roles.Manager,
@@ -79,32 +78,25 @@ public sealed class InvoicesController(AppDbContext db) : ControllerBase
 
         var isCustomer = User.IsInRole(Roles.Customer);
 
-        // Technician và các vai trò khác không có quyền xem hóa đơn.
         if (!canManageBilling && !isCustomer)
             return Forbid();
 
-        // 2. Customer phải có ID hợp lệ trong JWT.
         int customerId = 0;
 
         if (isCustomer && !User.TryGetUserId(out customerId))
             return Unauthorized();
 
-        // 3. Lấy thông tin hóa đơn.
         var invoice = await db.Invoices
             .AsNoTracking()
             .Include(i => i.RepairRequest)
                 .ThenInclude(r => r.WarrantyCard)
                 .ThenInclude(w => w.Customer)
             .Include(i => i.Payments)
-            .SingleOrDefaultAsync(
-                i => i.Id == id,
-                ct
-            );
+            .SingleOrDefaultAsync(i => i.Id == id, ct);
 
         if (invoice is null)
             return NotFound();
 
-        // 4. Customer chỉ được xem hóa đơn của chính mình.
         if (isCustomer &&
             invoice.RepairRequest.WarrantyCard.CustomerId != customerId)
         {
@@ -161,16 +153,7 @@ public sealed class InvoicesController(AppDbContext db) : ControllerBase
                 });
             }
 
-            if (rr.Status is not (
-                RepairRequestStatus.Completed or
-                RepairRequestStatus.Returned))
-            {
-                return BadRequest(new ProblemDetails
-                {
-                    Title = "Only completed or returned repair requests can be invoiced."
-                });
-            }
-
+            // Không cho phép tạo hóa đơn trùng.
             if (await db.Invoices.AnyAsync(
                 i => i.RepairRequestId == req.RepairRequestId,
                 ct))
@@ -181,9 +164,11 @@ public sealed class InvoicesController(AppDbContext db) : ControllerBase
                 });
             }
 
-            var partsTotal = req.PartsTotal >= 0
-                ? req.PartsTotal
-                : rr.Parts.Sum(p => p.UnitPrice * p.Quantity);
+            // Backend tự tính tiền linh kiện từ dữ liệu trong database.
+            // Không sử dụng PartsTotal do Frontend gửi lên.
+            var partsTotal = rr.Parts.Sum(
+                p => p.UnitPrice * p.Quantity
+            );
 
             var labor = req.LaborTotal;
 
@@ -206,7 +191,7 @@ public sealed class InvoicesController(AppDbContext db) : ControllerBase
                 IssuedAt = DateTime.UtcNow
             };
 
-            // Đánh dấu phiếu đã được cập nhật.
+            // Đánh dấu phiếu sửa chữa đã được cập nhật.
             rr.RowVersion = Guid.NewGuid();
             rr.UpdatedAt = DateTime.UtcNow;
 
@@ -225,7 +210,8 @@ public sealed class InvoicesController(AppDbContext db) : ControllerBase
             return CreatedAtAction(
                 nameof(GetById),
                 new { id = invoice.Id },
-                ToResponse(invoice));
+                ToResponse(invoice)
+            );
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -255,7 +241,11 @@ public sealed class InvoicesController(AppDbContext db) : ControllerBase
 public sealed class CreateInvoiceRequest
 {
     public int RepairRequestId { get; init; }
+
+    // Giữ thuộc tính để tương thích với Frontend cũ.
+    // Backend không sử dụng giá trị này để tính hóa đơn.
     public decimal PartsTotal { get; init; } = -1;
+
     public decimal LaborTotal { get; init; }
 }
 
