@@ -12,12 +12,16 @@ namespace Warranty.Data;
 public class AppDbContext : DbContext
 {
     private readonly IHttpContextAccessor? _httpContextAccessor;
+    private readonly ILogger<AppDbContext> _logger;
 
     public AppDbContext(
         DbContextOptions<AppDbContext> options,
-        IHttpContextAccessor? httpContextAccessor = null) : base(options)
+        IHttpContextAccessor? httpContextAccessor = null,
+        ILogger<AppDbContext>? logger = null) : base(options)
     {
         _httpContextAccessor = httpContextAccessor;
+        _logger = logger ?? Microsoft.Extensions.Logging.Abstractions
+            .NullLogger<AppDbContext>.Instance;
     }
 
     public override int SaveChanges()
@@ -31,14 +35,22 @@ public class AppDbContext : DbContext
             return base.SaveChanges(false);
 
         var pendingEntries = CaptureAuditEntries();
+
+        // Lưu dữ liệu nghiệp vụ trước.
         var affectedRows = base.SaveChanges(true);
-        PersistAuditEntries(pendingEntries);
+
+        // AuditLog không được làm thất bại thao tác nghiệp vụ.
+        TryPersistAuditEntries(pendingEntries);
+
         return affectedRows;
     }
 
-    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    public override Task<int> SaveChangesAsync(
+        CancellationToken cancellationToken = default)
     {
-        return SaveChangesAsync(acceptAllChangesOnSuccess: true, cancellationToken);
+        return SaveChangesAsync(
+            acceptAllChangesOnSuccess: true,
+            cancellationToken);
     }
 
     public override async Task<int> SaveChangesAsync(
@@ -49,8 +61,17 @@ public class AppDbContext : DbContext
             return await base.SaveChangesAsync(false, cancellationToken);
 
         var pendingEntries = CaptureAuditEntries();
-        var affectedRows = await base.SaveChangesAsync(true, cancellationToken);
-        await PersistAuditEntriesAsync(pendingEntries, cancellationToken);
+
+        // Lưu dữ liệu nghiệp vụ trước.
+        var affectedRows = await base.SaveChangesAsync(
+            true,
+            cancellationToken);
+
+        // AuditLog không được làm thất bại thao tác nghiệp vụ.
+        await TryPersistAuditEntriesAsync(
+            pendingEntries,
+            cancellationToken);
+
         return affectedRows;
     }
 
@@ -103,26 +124,71 @@ public class AppDbContext : DbContext
         return pendingEntries;
     }
 
-    private void PersistAuditEntries(IReadOnlyCollection<PendingAuditEntry> pendingEntries)
+    private void TryPersistAuditEntries(
+        IReadOnlyCollection<PendingAuditEntry> pendingEntries)
     {
-        var auditLogs = BuildAuditLogs(pendingEntries);
-        if (auditLogs.Count == 0)
+        if (pendingEntries.Count == 0)
             return;
 
-        AuditLogs.AddRange(auditLogs);
-        base.SaveChanges(true);
+        try
+        {
+            var auditLogs = BuildAuditLogs(pendingEntries);
+
+            if (auditLogs.Count == 0)
+                return;
+
+            AuditLogs.AddRange(auditLogs);
+            base.SaveChanges(true);
+        }
+        catch (Exception exception)
+        {
+            DetachPendingAuditLogs();
+
+            _logger.LogError(
+                exception,
+                "Failed to persist audit logs. Business data was already saved.");
+        }
     }
 
-    private async Task PersistAuditEntriesAsync(
+    private async Task TryPersistAuditEntriesAsync(
         IReadOnlyCollection<PendingAuditEntry> pendingEntries,
         CancellationToken cancellationToken)
     {
-        var auditLogs = BuildAuditLogs(pendingEntries);
-        if (auditLogs.Count == 0)
+        if (pendingEntries.Count == 0)
             return;
 
-        AuditLogs.AddRange(auditLogs);
-        await base.SaveChangesAsync(true, cancellationToken);
+        try
+        {
+            var auditLogs = BuildAuditLogs(pendingEntries);
+
+            if (auditLogs.Count == 0)
+                return;
+
+            AuditLogs.AddRange(auditLogs);
+
+            await base.SaveChangesAsync(
+                true,
+                cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            DetachPendingAuditLogs();
+
+            _logger.LogError(
+                exception,
+                "Failed to persist audit logs. Business data was already saved.");
+        }
+    }
+
+    private void DetachPendingAuditLogs()
+    {
+        foreach (var entry in ChangeTracker
+            .Entries<AuditLog>()
+            .Where(entry => entry.State == EntityState.Added)
+            .ToList())
+        {
+            entry.State = EntityState.Detached;
+        }
     }
 
     private List<AuditLog> BuildAuditLogs(IReadOnlyCollection<PendingAuditEntry> pendingEntries)
@@ -136,10 +202,30 @@ public class AppDbContext : DbContext
             ? parsedUserId
             : null;
 
-        var userName = principal?.FindFirst("email")?.Value
+        var userName =
+            principal?.FindFirst("name")?.Value
+            ?? principal?.Identity?.Name
+            ?? principal?.FindFirst("email")?.Value
             ?? principal?.FindFirst(ClaimTypes.Email)?.Value
-            ?? principal?.FindFirst("name")?.Value
-            ?? (principal?.Identity?.IsAuthenticated == true ? "Authenticated user" : "System");
+            ?? (principal?.Identity?.IsAuthenticated == true
+                ? "Authenticated user"
+                : "System");
+
+        // Không cắt chuỗi. Nếu vượt giới hạn database,
+        // sử dụng giá trị dự phòng an toàn.
+        if (string.IsNullOrWhiteSpace(userName) ||
+            userName.Length > 150)
+        {
+            userName = "Authenticated user";
+        }
+
+        var userAgent = httpContext?.Request.Headers.UserAgent.ToString();
+
+        // Không cắt UserAgent; bỏ giá trị nếu vượt giới hạn.
+        if (userAgent?.Length > 500)
+        {
+            userAgent = null;
+        }
 
         return pendingEntries.Select(pending => new AuditLog
         {
@@ -151,7 +237,7 @@ public class AppDbContext : DbContext
             OldValues = pending.OldValues,
             NewValues = pending.NewValues,
             IpAddress = httpContext?.Connection.RemoteIpAddress?.ToString(),
-            UserAgent = httpContext?.Request.Headers.UserAgent.ToString(),
+            UserAgent = userAgent,
             CreatedAt = DateTime.UtcNow
         }).ToList();
     }

@@ -16,7 +16,6 @@ namespace Warranty.Controllers;
 [Route("api/feedbacks")]
 public sealed class FeedbacksController(AppDbContext db) : ControllerBase
 {
-    /// <summary>Lists customer feedback with pagination.</summary>
     [HttpGet]
     [Authorize(Policy = Policies.AdminOrManager)]
     public async Task<ActionResult<PagedResult<FeedbackResponse>>> GetAll(
@@ -43,93 +42,60 @@ public sealed class FeedbacksController(AppDbContext db) : ControllerBase
                 f.CreatedAt))
             .ToListAsync(ct);
 
-        var result = PagedResult<FeedbackResponse>.Create(
-            items,
-            query.PageNumber,
-            query.Take,
-            totalCount
-        );
-
-        return Ok(result);
+        return Ok(PagedResult<FeedbackResponse>.Create(
+            items, query.PageNumber, query.Take, totalCount));
     }
 
-    /// <summary>Gets feedback for a repair request.</summary>
     [HttpGet("by-repair/{repairRequestId:int}")]
     public async Task<ActionResult<FeedbackResponse>> GetByRepair(
         int repairRequestId,
         CancellationToken ct)
     {
-        // 1. Kiểm tra vai trò quản trị và nhân viên.
         var isAuthorizedStaff = User.IsInAnyRole(
             Roles.Admin,
             Roles.Manager,
-            Roles.Receptionist
-        );
+            Roles.Receptionist);
 
         var isCustomer = User.IsInRole(Roles.Customer);
         var isTechnician = User.IsInRole(Roles.Technician);
 
-        // Không cho phép những vai trò không được hỗ trợ.
         if (!isAuthorizedStaff && !isCustomer && !isTechnician)
             return Forbid();
 
-        // 2. Lấy thông tin phiếu sửa chữa.
         var repairRequest = await db.RepairRequests
             .AsNoTracking()
             .Include(r => r.WarrantyCard)
-            .SingleOrDefaultAsync(
-                r => r.Id == repairRequestId,
-                ct
-            );
+            .SingleOrDefaultAsync(r => r.Id == repairRequestId, ct);
 
         if (repairRequest is null)
             return NotFound();
 
-        // 3. Kiểm tra quyền sở hữu.
         if (!isAuthorizedStaff)
         {
             if (!User.TryGetUserId(out var userId))
                 return Unauthorized();
 
-            // Customer chỉ được xem phiếu sửa chữa của mình.
             if (isCustomer &&
                 repairRequest.WarrantyCard.CustomerId != userId)
-            {
                 return Forbid();
-            }
 
-            // Technician chỉ được xem phiếu được giao cho mình.
             if (isTechnician &&
                 repairRequest.TechnicianId != userId)
-            {
                 return Forbid();
-            }
         }
 
-        // 4. Chỉ sau khi xác thực quyền mới lấy dữ liệu Feedback.
         var feedback = await db.Feedbacks
             .AsNoTracking()
             .Include(f => f.Customer)
             .SingleOrDefaultAsync(
-                f => f.RepairRequestId == repairRequestId,
-                ct
-            );
+                f => f.RepairRequestId == repairRequestId, ct);
 
         if (feedback is null)
             return NotFound();
 
-        return Ok(new FeedbackResponse(
-            feedback.Id,
-            feedback.RepairRequestId,
-            feedback.CustomerId,
-            feedback.Customer.FullName,
-            feedback.Rating,
-            feedback.Comment,
-            feedback.CreatedAt
-        ));
+        return Ok(ToResponse(feedback));
     }
 
-    /// <summary>Submits customer feedback for a completed repair request.</summary>
     [HttpPost]
     [Authorize(Roles = Roles.Customer)]
     public async Task<ActionResult<FeedbackResponse>> Create(
@@ -148,9 +114,7 @@ public sealed class FeedbacksController(AppDbContext db) : ControllerBase
         var rr = await db.RepairRequests
             .Include(r => r.WarrantyCard)
             .SingleOrDefaultAsync(
-                r => r.Id == req.RepairRequestId,
-                ct
-            );
+                r => r.Id == req.RepairRequestId, ct);
 
         if (rr is null)
             return NotFound();
@@ -164,13 +128,12 @@ public sealed class FeedbacksController(AppDbContext db) : ControllerBase
         {
             return BadRequest(new ProblemDetails
             {
-                Title = "Chỉ đánh giá khi phiếu đã hoàn tất / trả máy."
+                Title = "Chỉ đánh giá khi phiếu đã hoàn tất hoặc trả máy."
             });
         }
 
         if (await db.Feedbacks.AnyAsync(
-            f => f.RepairRequestId == req.RepairRequestId,
-            ct))
+            f => f.RepairRequestId == req.RepairRequestId, ct))
         {
             return Conflict(new ProblemDetails
             {
@@ -188,7 +151,22 @@ public sealed class FeedbacksController(AppDbContext db) : ControllerBase
         };
 
         db.Feedbacks.Add(feedback);
-        await db.SaveChangesAsync(ct);
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (
+            ex.InnerException is Microsoft.Data.SqlClient.SqlException
+            {
+                Number: 2601 or 2627
+            })
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Feedback already exists for this repair request."
+            });
+        }
 
         var me = await db.Users
             .AsNoTracking()
@@ -204,16 +182,29 @@ public sealed class FeedbacksController(AppDbContext db) : ControllerBase
                 me.FullName,
                 feedback.Rating,
                 feedback.Comment,
-                feedback.CreatedAt
-            )
-        );
+                feedback.CreatedAt));
     }
+
+    private static FeedbackResponse ToResponse(Feedback feedback) =>
+        new(
+            feedback.Id,
+            feedback.RepairRequestId,
+            feedback.CustomerId,
+            feedback.Customer.FullName,
+            feedback.Rating,
+            feedback.Comment,
+            feedback.CreatedAt);
 }
 
 public sealed class CreateFeedbackRequest
 {
+    [System.ComponentModel.DataAnnotations.Range(1, int.MaxValue)]
     public int RepairRequestId { get; init; }
+
+    [System.ComponentModel.DataAnnotations.Range(1, 5)]
     public int Rating { get; init; }
+
+    [System.ComponentModel.DataAnnotations.StringLength(1000)]
     public string? Comment { get; init; }
 }
 
@@ -224,5 +215,4 @@ public sealed record FeedbackResponse(
     string CustomerName,
     int Rating,
     string? Comment,
-    DateTime CreatedAt
-);
+    DateTime CreatedAt);
