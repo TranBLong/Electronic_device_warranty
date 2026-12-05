@@ -142,63 +142,100 @@ public sealed class InvoicesController(AppDbContext db) : ControllerBase
         [FromBody] CreateInvoiceRequest req,
         CancellationToken ct)
     {
-        var rr = await db.RepairRequests
-            .Include(r => r.Parts)
-            .SingleOrDefaultAsync(
-                r => r.Id == req.RepairRequestId,
-                ct
-            );
+        await using var transaction =
+            await db.Database.BeginTransactionAsync(ct);
 
-        if (rr is null)
+        try
         {
-            return NotFound(new ProblemDetails
+            var rr = await db.RepairRequests
+                .Include(r => r.Parts)
+                .SingleOrDefaultAsync(
+                    r => r.Id == req.RepairRequestId,
+                    ct);
+
+            if (rr is null)
             {
-                Title = "Repair request not found."
-            });
-        }
+                return NotFound(new ProblemDetails
+                {
+                    Title = "Repair request not found."
+                });
+            }
 
-        if (await db.Invoices.AnyAsync(
-            i => i.RepairRequestId == req.RepairRequestId,
-            ct))
+            if (rr.Status is not (
+                RepairRequestStatus.Completed or
+                RepairRequestStatus.Returned))
+            {
+                return BadRequest(new ProblemDetails
+                {
+                    Title = "Only completed or returned repair requests can be invoiced."
+                });
+            }
+
+            if (await db.Invoices.AnyAsync(
+                i => i.RepairRequestId == req.RepairRequestId,
+                ct))
+            {
+                return Conflict(new ProblemDetails
+                {
+                    Title = "Invoice already exists for this repair request."
+                });
+            }
+
+            var partsTotal = req.PartsTotal >= 0
+                ? req.PartsTotal
+                : rr.Parts.Sum(p => p.UnitPrice * p.Quantity);
+
+            var labor = req.LaborTotal;
+
+            if (labor < 0)
+            {
+                return BadRequest(new ProblemDetails
+                {
+                    Title = "Labor total cannot be negative."
+                });
+            }
+
+            var invoice = new Invoice
+            {
+                RepairRequestId = rr.Id,
+                InvoiceNumber = $"INV-{DateTime.UtcNow:yyyyMMdd}-{rr.Id:D5}",
+                PartsTotal = partsTotal,
+                LaborTotal = labor,
+                TotalAmount = partsTotal + labor,
+                Status = InvoiceStatus.Unpaid,
+                IssuedAt = DateTime.UtcNow
+            };
+
+            // Đánh dấu phiếu đã được cập nhật.
+            rr.RowVersion = Guid.NewGuid();
+            rr.UpdatedAt = DateTime.UtcNow;
+
+            db.Invoices.Add(invoice);
+
+            await db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+
+            invoice = await db.Invoices
+                .AsNoTracking()
+                .Include(i => i.RepairRequest)
+                    .ThenInclude(r => r.WarrantyCard)
+                    .ThenInclude(w => w.Customer)
+                .SingleAsync(i => i.Id == invoice.Id, ct);
+
+            return CreatedAtAction(
+                nameof(GetById),
+                new { id = invoice.Id },
+                ToResponse(invoice));
+        }
+        catch (DbUpdateConcurrencyException)
         {
+            await transaction.RollbackAsync(ct);
+
             return Conflict(new ProblemDetails
             {
-                Title = "Invoice already exists for this repair request."
+                Title = "Repair request was changed while creating the invoice. Reload and try again."
             });
         }
-
-        var partsTotal = req.PartsTotal >= 0
-            ? req.PartsTotal
-            : rr.Parts.Sum(p => p.UnitPrice * p.Quantity);
-
-        var labor = req.LaborTotal;
-
-        var invoice = new Invoice
-        {
-            RepairRequestId = rr.Id,
-            InvoiceNumber = $"INV-{DateTime.UtcNow:yyyyMMdd}-{rr.Id:D5}",
-            PartsTotal = partsTotal,
-            LaborTotal = labor,
-            TotalAmount = partsTotal + labor,
-            Status = InvoiceStatus.Unpaid,
-            IssuedAt = DateTime.UtcNow
-        };
-
-        db.Invoices.Add(invoice);
-        await db.SaveChangesAsync(ct);
-
-        invoice = await db.Invoices
-            .AsNoTracking()
-            .Include(i => i.RepairRequest)
-                .ThenInclude(r => r.WarrantyCard)
-                .ThenInclude(w => w.Customer)
-            .SingleAsync(i => i.Id == invoice.Id, ct);
-
-        return CreatedAtAction(
-            nameof(GetById),
-            new { id = invoice.Id },
-            ToResponse(invoice)
-        );
     }
 
     private static InvoiceResponse ToResponse(Invoice i) => new(

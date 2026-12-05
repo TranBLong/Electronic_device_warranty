@@ -183,39 +183,28 @@ public sealed class RepairRequestsController(
         }
 
         repairRequest.UpdatedAt = DateTime.UtcNow;
+        repairRequest.RowVersion = Guid.NewGuid();
         await dbContext.SaveChangesAsync(cancellationToken);
         return Ok(RepairRequestMapping.ToResponse(repairRequest));
     }
 
-    /// <summary>Cancels a repair request.</summary>
+    /// <summary>Cancels a repair request and restores its part stock.</summary>
     [Authorize(Roles = "Admin,Manager,Receptionist")]
     [HttpDelete("{id:int}")]
-    public async Task<IActionResult> Cancel(int id, CancellationToken cancellationToken)
+    public async Task<IActionResult> Cancel(
+        int id,
+        CancellationToken cancellationToken)
     {
-        if (!User.TryGetUserId(out var actorId)) return Unauthorized();
+        if (!User.TryGetUserId(out var actorId))
+            return Unauthorized();
 
-        var repairRequest = await GetRequestQuery(tracking: true)
-            .SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
-        if (repairRequest is null) return NotFound();
+        var result = await repairRequestService.CancelAsync(
+            id,
+            actorId,
+            cancellationToken);
 
-        if (repairRequest.Status is RepairRequestStatus.Returned)
-        {
-            return BadRequest(new ProblemDetails { Title = "Cannot cancel a returned request." });
-        }
-
-        if (repairRequest.Status != RepairRequestStatus.Cancelled)
-        {
-            var old = repairRequest.Status;
-            repairRequest.Status = RepairRequestStatus.Cancelled;
-            repairRequest.UpdatedAt = DateTime.UtcNow;
-            repairRequest.StatusHistory.Add(new RepairRequestStatusHistory
-            {
-                OldStatus = old,
-                NewStatus = RepairRequestStatus.Cancelled,
-                ChangedBy = actorId
-            });
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
+        if (!result.IsSuccess)
+            return ServiceError<RepairRequestResponse>(result).Result!;
 
         return NoContent();
     }
@@ -258,30 +247,34 @@ public sealed class RepairRequestsController(
         return result.IsSuccess ? Ok(result.Value) : ServiceError<RepairPartLineResponse>(result);
     }
 
-    /// <summary>Removes a part from a repair request.</summary>
+    /// <summary>Removes a part and restores its stock.</summary>
     [Authorize(Roles = "Admin,Manager,Technician")]
     [HttpDelete("{id:int}/parts/{lineId:int}")]
-    public async Task<IActionResult> RemovePart(int id, int lineId, CancellationToken cancellationToken)
+    public async Task<IActionResult> RemovePart(
+        int id,
+        int lineId,
+        CancellationToken cancellationToken)
     {
-        if (!User.TryGetUserId(out var actorId)) return Unauthorized();
-        var request = await dbContext.RepairRequests.SingleOrDefaultAsync(r => r.Id == id, cancellationToken);
-        if (request is null) return NotFound();
+        if (!User.TryGetUserId(out var actorId))
+            return Unauthorized();
 
-        if (User.IsInRole(nameof(UserRole.Technician)) &&
-            request.TechnicianId != actorId &&
-            !User.IsInAnyRole(nameof(UserRole.Admin), nameof(UserRole.Manager)))
-            return Forbid();
+        var isTechnician = User.IsInRole(nameof(UserRole.Technician));
 
-        var line = await dbContext.RepairRequestParts
-            .Include(x => x.Part)
-            .SingleOrDefaultAsync(x => x.Id == lineId && x.RepairRequestId == id, cancellationToken);
-        if (line is null) return NotFound();
+        var isManagerOrAdmin = User.IsInAnyRole(
+            nameof(UserRole.Admin),
+            nameof(UserRole.Manager));
 
-        if (line.Part is not null)
-            line.Part.StockQuantity += line.Quantity;
+        var result = await repairRequestService.RemovePartAsync(
+            id,
+            lineId,
+            actorId,
+            isTechnician,
+            isManagerOrAdmin,
+            cancellationToken);
 
-        dbContext.RepairRequestParts.Remove(line);
-        await dbContext.SaveChangesAsync(cancellationToken);
+        if (!result.IsSuccess)
+            return ServiceError<bool>(result).Result!;
+
         return NoContent();
     }
 
@@ -431,8 +424,12 @@ public sealed class RepairRequestsController(
         {
             ServiceErrorCode.NotFound => NotFound(),
             ServiceErrorCode.Forbidden => Forbid(),
-            ServiceErrorCode.Invalid => BadRequest(new ProblemDetails { Title = result.ErrorMessage }),
-            _ => throw new InvalidOperationException("A successful result cannot be mapped to an error response.")
+            ServiceErrorCode.Invalid => BadRequest(
+                new ProblemDetails { Title = result.ErrorMessage }),
+            ServiceErrorCode.Conflict => Conflict(
+                new ProblemDetails { Title = result.ErrorMessage }),
+            _ => throw new InvalidOperationException(
+                "A successful result cannot be mapped to an error response.")
         };
 
     private static RepairRequestAttachmentResponse ToAttachmentResponse(RepairRequestAttachment attachment) => new(

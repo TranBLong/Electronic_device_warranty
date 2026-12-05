@@ -178,6 +178,10 @@ namespace Warranty.Migrations
                     b.Property<int>("RepairRequestId")
                         .HasColumnType("int");
 
+                    b.Property<Guid>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(30)
@@ -272,6 +276,10 @@ namespace Warranty.Migrations
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<Guid>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<int>("StockQuantity")
                         .HasColumnType("int");
@@ -445,6 +453,10 @@ namespace Warranty.Migrations
 
                     b.Property<int?>("ReceptionistId")
                         .HasColumnType("int");
+
+                    b.Property<Guid>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<int?>("ServiceCenterId")
                         .HasColumnType("int");

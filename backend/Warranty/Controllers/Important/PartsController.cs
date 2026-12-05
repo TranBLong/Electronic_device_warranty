@@ -92,15 +92,28 @@ public sealed class PartsController(AppDbContext dbContext) : ControllerBase
     /// <summary>Updates a part.</summary>
     [HttpPut("{id:int}")]
     [Authorize(Roles = "Admin,Manager")]
-    public async Task<ActionResult<PartResponse>> Update(int id, [FromBody] PartRequest request, CancellationToken cancellationToken)
+    public async Task<ActionResult<PartResponse>> Update(
+        int id,
+        [FromBody] PartRequest request,
+        CancellationToken cancellationToken)
     {
-        var part = await dbContext.Parts.SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
-        if (part is null) return NotFound();
+        var part = await dbContext.Parts.SingleOrDefaultAsync(
+            p => p.Id == id,
+            cancellationToken);
+
+        if (part is null)
+            return NotFound();
 
         var code = request.Code.Trim().ToUpperInvariant();
-        if (await dbContext.Parts.AnyAsync(p => p.Code == code && p.Id != id, cancellationToken))
+
+        if (await dbContext.Parts.AnyAsync(
+            p => p.Code == code && p.Id != id,
+            cancellationToken))
         {
-            return Conflict(new ProblemDetails { Title = "Part code already exists." });
+            return Conflict(new ProblemDetails
+            {
+                Title = "Part code already exists."
+            });
         }
 
         part.Code = code;
@@ -108,19 +121,60 @@ public sealed class PartsController(AppDbContext dbContext) : ControllerBase
         part.Description = request.Description?.Trim();
         part.UnitPrice = request.UnitPrice;
         part.StockQuantity = request.StockQuantity;
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return Ok(new PartResponse(part.Id, part.Code, part.Name, part.Description, part.UnitPrice, part.StockQuantity, part.IsActive, part.CreatedAt));
+        part.RowVersion = Guid.NewGuid();
+
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Part was changed by another user. Reload and try again."
+            });
+        }
+
+        return Ok(new PartResponse(
+            part.Id,
+            part.Code,
+            part.Name,
+            part.Description,
+            part.UnitPrice,
+            part.StockQuantity,
+            part.IsActive,
+            part.CreatedAt));
     }
 
     /// <summary>Deactivates a part.</summary>
     [HttpDelete("{id:int}")]
     [Authorize(Roles = "Admin,Manager")]
-    public async Task<IActionResult> Deactivate(int id, CancellationToken cancellationToken)
+    public async Task<IActionResult> Deactivate(
+        int id,
+        CancellationToken cancellationToken)
     {
-        var part = await dbContext.Parts.SingleOrDefaultAsync(p => p.Id == id, cancellationToken);
-        if (part is null) return NotFound();
+        var part = await dbContext.Parts.SingleOrDefaultAsync(
+            p => p.Id == id,
+            cancellationToken);
+
+        if (part is null)
+            return NotFound();
+
         part.IsActive = false;
-        await dbContext.SaveChangesAsync(cancellationToken);
+        part.RowVersion = Guid.NewGuid();
+
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Part was changed by another user. Reload and try again."
+            });
+        }
+
         return NoContent();
     }
 }

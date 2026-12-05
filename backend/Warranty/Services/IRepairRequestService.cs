@@ -1,3 +1,4 @@
+
 using Warranty.Dtos;
 
 namespace Warranty.Services;
@@ -30,5 +31,18 @@ public interface IRepairRequestService
         int actorId,
         bool isTechnician,
         bool isManagerOrAdmin,
+        CancellationToken cancellationToken);
+
+    Task<ServiceResult<bool>> RemovePartAsync(
+        int repairRequestId,
+        int lineId,
+        int actorId,
+        bool isTechnician,
+        bool isManagerOrAdmin,
+        CancellationToken cancellationToken);
+
+    Task<ServiceResult<RepairRequestResponse>> CancelAsync(
+        int repairRequestId,
+        int actorId,
         CancellationToken cancellationToken);
 }

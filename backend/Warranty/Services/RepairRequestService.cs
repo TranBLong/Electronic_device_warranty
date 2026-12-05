@@ -1,3 +1,4 @@
+
 using Microsoft.EntityFrameworkCore;
 using Warranty.Data;
 using Warranty.Dtos;
@@ -6,7 +7,8 @@ using Warranty.Models;
 
 namespace Warranty.Services;
 
-public sealed class RepairRequestService(AppDbContext dbContext) : IRepairRequestService
+public sealed class RepairRequestService(AppDbContext dbContext)
+    : IRepairRequestService
 {
     public async Task<ServiceResult<RepairRequestResponse>> CreateAsync(
         CreateRepairRequest request,
@@ -18,23 +20,30 @@ public sealed class RepairRequestService(AppDbContext dbContext) : IRepairReques
         var warrantyCard = await dbContext.WarrantyCards
             .Include(card => card.Product)
             .Include(card => card.Customer)
-            .SingleOrDefaultAsync(card => card.Id == request.WarrantyCardId, cancellationToken);
+            .SingleOrDefaultAsync(
+                card => card.Id == request.WarrantyCardId,
+                cancellationToken);
+
         if (warrantyCard is null)
         {
-            return ServiceResult<RepairRequestResponse>.Failure(
-                ServiceErrorCode.Invalid, "Warranty card was not found.");
+            return Failure<RepairRequestResponse>(
+                ServiceErrorCode.Invalid,
+                "Warranty card was not found.");
         }
 
         if (isCustomer && warrantyCard.CustomerId != actorId)
         {
-            return ServiceResult<RepairRequestResponse>.Failure(
-                ServiceErrorCode.Forbidden, "Customer does not own this warranty card.");
+            return Failure<RepairRequestResponse>(
+                ServiceErrorCode.Forbidden,
+                "Customer does not own this warranty card.");
         }
 
-        if (warrantyCard.Status != WarrantyStatus.Active || warrantyCard.EndDate.Date < DateTime.UtcNow.Date)
+        if (warrantyCard.Status != WarrantyStatus.Active ||
+            warrantyCard.EndDate.Date < DateTime.UtcNow.Date)
         {
-            return ServiceResult<RepairRequestResponse>.Failure(
-                ServiceErrorCode.Invalid, "Repair requests require an active, unexpired warranty.");
+            return Failure<RepairRequestResponse>(
+                ServiceErrorCode.Invalid,
+                "Repair requests require an active, unexpired warranty.");
         }
 
         var repairRequest = new RepairRequest
@@ -44,17 +53,21 @@ public sealed class RepairRequestService(AppDbContext dbContext) : IRepairReques
             Description = request.Description.Trim(),
             Status = RepairRequestStatus.Received
         };
+
         repairRequest.StatusHistory.Add(new RepairRequestStatusHistory
         {
             OldStatus = null,
             NewStatus = RepairRequestStatus.Received,
             ChangedBy = actorId
         });
+
         dbContext.RepairRequests.Add(repairRequest);
         await dbContext.SaveChangesAsync(cancellationToken);
 
         repairRequest.WarrantyCard = warrantyCard;
-        return ServiceResult<RepairRequestResponse>.Success(RepairRequestMapping.ToResponse(repairRequest));
+
+        return ServiceResult<RepairRequestResponse>.Success(
+            RepairRequestMapping.ToResponse(repairRequest));
     }
 
     public async Task<ServiceResult<RepairRequestResponse>> AssignTechnicianAsync(
@@ -63,27 +76,47 @@ public sealed class RepairRequestService(AppDbContext dbContext) : IRepairReques
         CancellationToken cancellationToken)
     {
         var repairRequest = await GetRequestQuery(tracking: true)
-            .SingleOrDefaultAsync(candidate => candidate.Id == repairRequestId, cancellationToken);
+            .SingleOrDefaultAsync(
+                candidate => candidate.Id == repairRequestId,
+                cancellationToken);
+
         if (repairRequest is null)
         {
-            return ServiceResult<RepairRequestResponse>.Failure(
-                ServiceErrorCode.NotFound, "Repair request was not found.");
+            return Failure<RepairRequestResponse>(
+                ServiceErrorCode.NotFound,
+                "Repair request was not found.");
         }
 
         var technician = await dbContext.Users.SingleOrDefaultAsync(
-            user => user.Id == technicianId && user.Role == UserRole.Technician && user.IsActive,
+            user => user.Id == technicianId &&
+                    user.Role == UserRole.Technician &&
+                    user.IsActive,
             cancellationToken);
+
         if (technician is null)
         {
-            return ServiceResult<RepairRequestResponse>.Failure(
-                ServiceErrorCode.Invalid, "An active Technician account is required.");
+            return Failure<RepairRequestResponse>(
+                ServiceErrorCode.Invalid,
+                "An active Technician account is required.");
         }
 
         repairRequest.TechnicianId = technician.Id;
         repairRequest.Technician = technician;
         repairRequest.UpdatedAt = DateTime.UtcNow;
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return ServiceResult<RepairRequestResponse>.Success(RepairRequestMapping.ToResponse(repairRequest));
+        repairRequest.RowVersion = Guid.NewGuid();
+
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Conflict<RepairRequestResponse>(
+                "Repair request was changed by another user. Please reload.");
+        }
+
+        return ServiceResult<RepairRequestResponse>.Success(
+            RepairRequestMapping.ToResponse(repairRequest));
     }
 
     public async Task<ServiceResult<RepairRequestResponse>> ChangeStatusAsync(
@@ -96,54 +129,81 @@ public sealed class RepairRequestService(AppDbContext dbContext) : IRepairReques
     {
         if (!Enum.IsDefined(request.Status))
         {
-            return ServiceResult<RepairRequestResponse>.Failure(
-                ServiceErrorCode.Invalid, "Repair request status is invalid.");
+            return Failure<RepairRequestResponse>(
+                ServiceErrorCode.Invalid,
+                "Repair request status is invalid.");
         }
 
         var repairRequest = await GetRequestQuery(tracking: true)
-            .SingleOrDefaultAsync(candidate => candidate.Id == repairRequestId, cancellationToken);
+            .SingleOrDefaultAsync(
+                candidate => candidate.Id == repairRequestId,
+                cancellationToken);
+
         if (repairRequest is null)
         {
-            return ServiceResult<RepairRequestResponse>.Failure(
-                ServiceErrorCode.NotFound, "Repair request was not found.");
+            return Failure<RepairRequestResponse>(
+                ServiceErrorCode.NotFound,
+                "Repair request was not found.");
         }
 
-        if (isTechnician && !isManagerOrAdmin && repairRequest.TechnicianId != actorId)
+        if (isTechnician &&
+            !isManagerOrAdmin &&
+            repairRequest.TechnicianId != actorId)
         {
-            return ServiceResult<RepairRequestResponse>.Failure(
-                ServiceErrorCode.Forbidden, "Technicians can only update assigned requests.");
+            return Failure<RepairRequestResponse>(
+                ServiceErrorCode.Forbidden,
+                "Technicians can only update assigned requests.");
         }
 
         if (repairRequest.Status == request.Status)
         {
-            return ServiceResult<RepairRequestResponse>.Failure(
-                ServiceErrorCode.Invalid, "The repair request already has this status.");
+            return Failure<RepairRequestResponse>(
+                ServiceErrorCode.Invalid,
+                "The repair request already has this status.");
         }
 
         if (request.Status == RepairRequestStatus.Returned &&
             repairRequest.Status != RepairRequestStatus.Completed)
         {
-            return ServiceResult<RepairRequestResponse>.Failure(
-                ServiceErrorCode.Invalid, "A repair request can be returned only after completion.");
+            return Failure<RepairRequestResponse>(
+                ServiceErrorCode.Invalid,
+                "A repair request can be returned only after completion.");
         }
 
-        if (repairRequest.Status is RepairRequestStatus.Returned or RepairRequestStatus.Cancelled)
+        if (repairRequest.Status is
+            RepairRequestStatus.Returned or
+            RepairRequestStatus.Cancelled)
         {
-            return ServiceResult<RepairRequestResponse>.Failure(
-                ServiceErrorCode.Invalid, "A terminal repair request cannot change status.");
+            return Failure<RepairRequestResponse>(
+                ServiceErrorCode.Invalid,
+                "A terminal repair request cannot change status.");
         }
 
         var oldStatus = repairRequest.Status;
+
         repairRequest.Status = request.Status;
         repairRequest.UpdatedAt = DateTime.UtcNow;
+        repairRequest.RowVersion = Guid.NewGuid();
+
         repairRequest.StatusHistory.Add(new RepairRequestStatusHistory
         {
             OldStatus = oldStatus,
             NewStatus = request.Status,
             ChangedBy = actorId
         });
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return ServiceResult<RepairRequestResponse>.Success(RepairRequestMapping.ToResponse(repairRequest));
+
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Conflict<RepairRequestResponse>(
+                "Repair request was changed by another user. Please reload.");
+        }
+
+        return ServiceResult<RepairRequestResponse>.Success(
+            RepairRequestMapping.ToResponse(repairRequest));
     }
 
     public async Task<ServiceResult<RepairPartLineResponse>> AddPartAsync(
@@ -154,91 +214,334 @@ public sealed class RepairRequestService(AppDbContext dbContext) : IRepairReques
         bool isManagerOrAdmin,
         CancellationToken cancellationToken)
     {
-        var repairRequest = await dbContext.RepairRequests
-            .Include(candidate => candidate.WarrantyCard)
-            .SingleOrDefaultAsync(candidate => candidate.Id == repairRequestId, cancellationToken);
-        if (repairRequest is null)
-        {
-            return ServiceResult<RepairPartLineResponse>.Failure(
-                ServiceErrorCode.NotFound, "Repair request was not found.");
-        }
-
-        if (isTechnician && repairRequest.TechnicianId != actorId && !isManagerOrAdmin)
-        {
-            return ServiceResult<RepairPartLineResponse>.Failure(
-                ServiceErrorCode.Forbidden, "Technicians can only add parts to assigned requests.");
-        }
-
-        if (repairRequest.Status is RepairRequestStatus.Returned or RepairRequestStatus.Cancelled)
-        {
-            return ServiceResult<RepairPartLineResponse>.Failure(
-                ServiceErrorCode.Invalid, "Cannot add parts to a closed request.");
-        }
-
-        var part = await dbContext.Parts.SingleOrDefaultAsync(
-            candidate => candidate.Id == request.PartId && candidate.IsActive, cancellationToken);
-        if (part is null)
-        {
-            return ServiceResult<RepairPartLineResponse>.Failure(
-                ServiceErrorCode.Invalid, "Part not found or inactive.");
-        }
-
         if (request.Quantity < 1)
         {
-            return ServiceResult<RepairPartLineResponse>.Failure(
-                ServiceErrorCode.Invalid, "Quantity must be at least 1.");
+            return Failure<RepairPartLineResponse>(
+                ServiceErrorCode.Invalid,
+                "Quantity must be at least 1.");
         }
 
-        if (part.StockQuantity < request.Quantity)
-        {
-            return ServiceResult<RepairPartLineResponse>.Failure(
-                ServiceErrorCode.Invalid, "Insufficient stock.");
-        }
+        await using var transaction =
+            await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-        var line = await dbContext.RepairRequestParts.SingleOrDefaultAsync(
-            item => item.RepairRequestId == repairRequestId && item.PartId == part.Id,
-            cancellationToken);
-
-        part.StockQuantity -= request.Quantity;
-        if (line is null)
+        try
         {
-            line = new RepairRequestPart
+            var repairRequest = await dbContext.RepairRequests
+                .Include(candidate => candidate.WarrantyCard)
+                .SingleOrDefaultAsync(
+                    candidate => candidate.Id == repairRequestId,
+                    cancellationToken);
+
+            if (repairRequest is null)
             {
-                RepairRequestId = repairRequestId,
-                PartId = part.Id,
-                Quantity = request.Quantity,
-                UnitPrice = part.UnitPrice
-            };
-            dbContext.RepairRequestParts.Add(line);
+                return Failure<RepairPartLineResponse>(
+                    ServiceErrorCode.NotFound,
+                    "Repair request was not found.");
+            }
+
+            if (isTechnician &&
+                repairRequest.TechnicianId != actorId &&
+                !isManagerOrAdmin)
+            {
+                return Failure<RepairPartLineResponse>(
+                    ServiceErrorCode.Forbidden,
+                    "Technicians can only add parts to assigned requests.");
+            }
+
+            if (!CanEditParts(repairRequest.Status))
+            {
+                return Failure<RepairPartLineResponse>(
+                    ServiceErrorCode.Invalid,
+                    "Parts can only be changed while the request is Received or InProgress.");
+            }
+
+            if (await dbContext.Invoices.AnyAsync(
+                invoice => invoice.RepairRequestId == repairRequestId,
+                cancellationToken))
+            {
+                return Failure<RepairPartLineResponse>(
+                    ServiceErrorCode.Conflict,
+                    "Cannot change parts after an invoice has been issued.");
+            }
+
+            var part = await dbContext.Parts.SingleOrDefaultAsync(
+                candidate => candidate.Id == request.PartId &&
+                             candidate.IsActive,
+                cancellationToken);
+
+            if (part is null)
+            {
+                return Failure<RepairPartLineResponse>(
+                    ServiceErrorCode.Invalid,
+                    "Part not found or inactive.");
+            }
+
+            if (part.StockQuantity < request.Quantity)
+            {
+                return Failure<RepairPartLineResponse>(
+                    ServiceErrorCode.Invalid,
+                    "Insufficient stock.");
+            }
+
+            var line = await dbContext.RepairRequestParts
+                .SingleOrDefaultAsync(
+                    item => item.RepairRequestId == repairRequestId &&
+                            item.PartId == part.Id,
+                    cancellationToken);
+
+            part.StockQuantity -= request.Quantity;
+            part.RowVersion = Guid.NewGuid();
+
+            if (line is null)
+            {
+                line = new RepairRequestPart
+                {
+                    RepairRequestId = repairRequestId,
+                    PartId = part.Id,
+                    Quantity = request.Quantity,
+                    UnitPrice = part.UnitPrice
+                };
+
+                dbContext.RepairRequestParts.Add(line);
+            }
+            else
+            {
+                line.Quantity += request.Quantity;
+            }
+
+            repairRequest.UpdatedAt = DateTime.UtcNow;
+            repairRequest.RowVersion = Guid.NewGuid();
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            return ServiceResult<RepairPartLineResponse>.Success(
+                new RepairPartLineResponse(
+                    line.Id,
+                    part.Id,
+                    part.Code,
+                    part.Name,
+                    line.Quantity,
+                    line.UnitPrice,
+                    line.Quantity * line.UnitPrice,
+                    line.AddedAt));
         }
-        else
+        catch (DbUpdateConcurrencyException)
         {
-            line.Quantity += request.Quantity;
+            await transaction.RollbackAsync(cancellationToken);
+
+            return Conflict<RepairPartLineResponse>(
+                "Stock or repair request was changed by another user. Please reload and try again.");
         }
+    }
 
-        repairRequest.UpdatedAt = DateTime.UtcNow;
-        await dbContext.SaveChangesAsync(cancellationToken);
+    public async Task<ServiceResult<bool>> RemovePartAsync(
+        int repairRequestId,
+        int lineId,
+        int actorId,
+        bool isTechnician,
+        bool isManagerOrAdmin,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction =
+            await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
-        return ServiceResult<RepairPartLineResponse>.Success(new RepairPartLineResponse(
-            line.Id,
-            part.Id,
-            part.Code,
-            part.Name,
-            line.Quantity,
-            line.UnitPrice,
-            line.Quantity * line.UnitPrice,
-            line.AddedAt));
+        try
+        {
+            var repairRequest = await dbContext.RepairRequests
+                .SingleOrDefaultAsync(
+                    candidate => candidate.Id == repairRequestId,
+                    cancellationToken);
+
+            if (repairRequest is null)
+            {
+                return Failure<bool>(
+                    ServiceErrorCode.NotFound,
+                    "Repair request was not found.");
+            }
+
+            if (isTechnician &&
+                repairRequest.TechnicianId != actorId &&
+                !isManagerOrAdmin)
+            {
+                return Failure<bool>(
+                    ServiceErrorCode.Forbidden,
+                    "Technicians can only remove parts from assigned requests.");
+            }
+
+            if (!CanEditParts(repairRequest.Status))
+            {
+                return Failure<bool>(
+                    ServiceErrorCode.Invalid,
+                    "Cannot remove parts from a completed, returned, or cancelled request.");
+            }
+
+            if (await dbContext.Invoices.AnyAsync(
+                invoice => invoice.RepairRequestId == repairRequestId,
+                cancellationToken))
+            {
+                return Failure<bool>(
+                    ServiceErrorCode.Conflict,
+                    "Cannot remove parts after an invoice has been issued.");
+            }
+
+            var line = await dbContext.RepairRequestParts
+                .Include(item => item.Part)
+                .SingleOrDefaultAsync(
+                    item => item.Id == lineId &&
+                            item.RepairRequestId == repairRequestId,
+                    cancellationToken);
+
+            if (line is null)
+            {
+                return Failure<bool>(
+                    ServiceErrorCode.NotFound,
+                    "Repair part line was not found.");
+            }
+
+            line.Part.StockQuantity += line.Quantity;
+            line.Part.RowVersion = Guid.NewGuid();
+
+            repairRequest.UpdatedAt = DateTime.UtcNow;
+            repairRequest.RowVersion = Guid.NewGuid();
+
+            dbContext.RepairRequestParts.Remove(line);
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            return ServiceResult<bool>.Success(true);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+
+            return Conflict<bool>(
+                "Stock or repair request was changed by another user. Please reload and try again.");
+        }
+    }
+
+    public async Task<ServiceResult<RepairRequestResponse>> CancelAsync(
+        int repairRequestId,
+        int actorId,
+        CancellationToken cancellationToken)
+    {
+        await using var transaction =
+            await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+        try
+        {
+            var repairRequest = await dbContext.RepairRequests
+                .Include(request => request.WarrantyCard)
+                    .ThenInclude(card => card.Customer)
+                .Include(request => request.Technician)
+                .Include(request => request.StatusHistory)
+                .Include(request => request.Parts)
+                    .ThenInclude(line => line.Part)
+                .SingleOrDefaultAsync(
+                    request => request.Id == repairRequestId,
+                    cancellationToken);
+
+            if (repairRequest is null)
+            {
+                return Failure<RepairRequestResponse>(
+                    ServiceErrorCode.NotFound,
+                    "Repair request was not found.");
+            }
+
+            if (repairRequest.Status == RepairRequestStatus.Returned)
+            {
+                return Failure<RepairRequestResponse>(
+                    ServiceErrorCode.Invalid,
+                    "Cannot cancel a returned request.");
+            }
+
+            // Hủy phiếu lần thứ hai không hoàn kho thêm lần nữa.
+            if (repairRequest.Status == RepairRequestStatus.Cancelled)
+            {
+                return ServiceResult<RepairRequestResponse>.Success(
+                    RepairRequestMapping.ToResponse(repairRequest));
+            }
+
+            // Không hủy phiếu đã lập hóa đơn để tránh lệch công nợ.
+            if (await dbContext.Invoices.AnyAsync(
+                invoice => invoice.RepairRequestId == repairRequestId,
+                cancellationToken))
+            {
+                return Failure<RepairRequestResponse>(
+                    ServiceErrorCode.Conflict,
+                    "Cannot cancel a repair request after an invoice has been issued.");
+            }
+
+            var oldStatus = repairRequest.Status;
+
+            // Hoàn lại tất cả linh kiện đã xuất cho phiếu.
+            foreach (var line in repairRequest.Parts)
+            {
+                line.Part.StockQuantity += line.Quantity;
+                line.Part.RowVersion = Guid.NewGuid();
+            }
+
+            repairRequest.Status = RepairRequestStatus.Cancelled;
+            repairRequest.UpdatedAt = DateTime.UtcNow;
+            repairRequest.RowVersion = Guid.NewGuid();
+
+            repairRequest.StatusHistory.Add(new RepairRequestStatusHistory
+            {
+                OldStatus = oldStatus,
+                NewStatus = RepairRequestStatus.Cancelled,
+                ChangedBy = actorId
+            });
+
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+
+            return ServiceResult<RepairRequestResponse>.Success(
+                RepairRequestMapping.ToResponse(repairRequest));
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+
+            return Conflict<RepairRequestResponse>(
+                "Repair request or stock was changed by another user. Please reload and try again.");
+        }
+    }
+
+    private static bool CanEditParts(RepairRequestStatus status)
+    {
+        return status is
+            RepairRequestStatus.Received or
+            RepairRequestStatus.InProgress;
     }
 
     private IQueryable<RepairRequest> GetRequestQuery(bool tracking = false)
     {
         var query = dbContext.RepairRequests.AsQueryable();
-        if (!tracking) query = query.AsNoTracking();
 
-        return query.Include(request => request.WarrantyCard)
-            .ThenInclude(card => card.Customer)
+        if (!tracking)
+            query = query.AsNoTracking();
+
+        return query
+            .Include(request => request.WarrantyCard)
+                .ThenInclude(card => card.Customer)
             .Include(request => request.Technician)
-            .Include(request => request.StatusHistory.OrderBy(history => history.ChangedAt));
+            .Include(request => request.StatusHistory
+                .OrderBy(history => history.ChangedAt));
+    }
+
+    private static ServiceResult<T> Failure<T>(
+        ServiceErrorCode code,
+        string message)
+    {
+        return ServiceResult<T>.Failure(code, message);
+    }
+
+    private static ServiceResult<T> Conflict<T>(string message)
+    {
+        return ServiceResult<T>.Failure(
+            ServiceErrorCode.Conflict,
+            message);
     }
 }
 
