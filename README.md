@@ -78,11 +78,12 @@ Các tài khoản trên được `DatabaseSeeder` tạo trong môi trường Dev
 | POST | /api/auth/login | Anonymous |
 | POST | /api/auth/refresh | Anonymous |
 | CRUD | /api/users | Admin |
-| CRUD | /api/products | Read: auth · Write: Admin |
+| CRUD | /api/products | Read: auth · Write: Admin, Manager |
 | GET/POST | /api/warranty-cards | Theo role |
 | GET/POST | /api/repair-requests | Theo role |
+| POST | /api/repair-requests/{id}/reopen | Admin, Manager (Completed, chưa có hóa đơn) |
 | PUT | /api/repair-requests/{id}/technician | Receptionist, Manager |
-| PUT | /api/repair-requests/{id}/status | Technician được gán |
+| PUT | /api/repair-requests/{id}/status | Technician được gán; Receptionist chỉ xác nhận Returned; Manager/Admin |
 | GET | /api/reports/summary | Admin, Manager |
 | CRUD | /api/categories, /api/parts, /api/service-centers | Theo role |
 
