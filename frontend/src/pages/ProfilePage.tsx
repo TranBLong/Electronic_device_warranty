@@ -89,8 +89,8 @@ export default function ProfilePage() {
       setError('Mật khẩu mới và xác nhận không khớp.');
       return;
     }
-    if (pwd.newPassword.length < 6) {
-      setError('Mật khẩu mới tối thiểu 6 ký tự.');
+    if (pwd.newPassword.length < 8) {
+      setError('Mật khẩu mới tối thiểu 8 ký tự.');
       return;
     }
     setPwdLoading(true);
