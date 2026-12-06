@@ -162,7 +162,8 @@ public sealed class RepairRequestService(AppDbContext dbContext)
         int actorId,
         bool isTechnician,
         bool isManagerOrAdmin,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool isReceptionist = false)
     {
         if (!Enum.IsDefined(request.Status))
         {
@@ -242,8 +243,12 @@ public sealed class RepairRequestService(AppDbContext dbContext)
                 $"Invalid status transition: {repairRequest.Status} -> {request.Status}.");
         }
 
+        // Receptionist chỉ xác nhận bàn giao máy, không sửa trạng thái kỹ thuật.
+        if (isReceptionist && request.Status != RepairRequestStatus.Returned)
+            return Failure<RepairRequestResponse>(ServiceErrorCode.Forbidden,
+                "Receptionists can only confirm device handover (Returned).");
+
         // Technician chỉ được bắt đầu hoặc hoàn tất công việc sửa chữa.
-        // Việc xác nhận trả thiết bị thuộc bộ phận tiếp nhận/quản lý.
         if (isTechnician &&
             !isManagerOrAdmin &&
             request.Status == RepairRequestStatus.Returned)
@@ -273,6 +278,67 @@ public sealed class RepairRequestService(AppDbContext dbContext)
             Type = NotificationType.RepairStatusChanged,
             Title = "Trạng thái phiếu sửa chữa đã thay đổi",
             Message = $"Phiếu sửa chữa #{repairRequest.Id} đã chuyển từ {oldStatus} sang {request.Status}.",
+            IsRead = false,
+            CreatedAt = DateTime.UtcNow
+        });
+
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Conflict<RepairRequestResponse>(
+                "Repair request was changed by another user. Please reload.");
+        }
+
+        return ServiceResult<RepairRequestResponse>.Success(
+            RepairRequestMapping.ToResponse(repairRequest));
+    }
+
+    public async Task<ServiceResult<RepairRequestResponse>> ReopenAsync(
+        int repairRequestId,
+        string reason,
+        int actorId,
+        CancellationToken cancellationToken)
+    {
+        var normalizedReason = reason?.Trim();
+        if (string.IsNullOrWhiteSpace(normalizedReason) || normalizedReason.Length < 5)
+            return Failure<RepairRequestResponse>(ServiceErrorCode.Invalid,
+                "A reason of at least 5 characters is required to reopen a repair request.");
+        if (normalizedReason.Length > 1000)
+            return Failure<RepairRequestResponse>(ServiceErrorCode.Invalid,
+                "The reopen reason cannot exceed 1000 characters.");
+
+        var repairRequest = await GetRequestQuery(tracking: true)
+            .SingleOrDefaultAsync(candidate => candidate.Id == repairRequestId, cancellationToken);
+        if (repairRequest is null)
+            return Failure<RepairRequestResponse>(ServiceErrorCode.NotFound, "Repair request was not found.");
+        if (repairRequest.Status != RepairRequestStatus.Completed)
+            return Failure<RepairRequestResponse>(ServiceErrorCode.Invalid,
+                "Only Completed repair requests can be reopened.");
+        if (await dbContext.Invoices.AnyAsync(
+            invoice => invoice.RepairRequestId == repairRequestId, cancellationToken))
+            return Failure<RepairRequestResponse>(ServiceErrorCode.Conflict,
+                "A repair request cannot be reopened after an invoice has been issued.");
+
+        var oldStatus = repairRequest.Status;
+        repairRequest.Status = RepairRequestStatus.InProgress;
+        repairRequest.UpdatedAt = DateTime.UtcNow;
+        repairRequest.RowVersion = Guid.NewGuid();
+        repairRequest.StatusHistory.Add(new RepairRequestStatusHistory
+        {
+            OldStatus = oldStatus,
+            NewStatus = RepairRequestStatus.InProgress,
+            ChangedBy = actorId
+        });
+        dbContext.Notifications.Add(new Notification
+        {
+            UserId = repairRequest.WarrantyCard.CustomerId,
+            RepairRequestId = repairRequest.Id,
+            Type = NotificationType.RepairStatusChanged,
+            Title = "Phiếu sửa chữa được mở lại",
+            Message = $"Phiếu #{repairRequest.Id} được chuyển lại sang InProgress. Lý do: {normalizedReason}",
             IsRead = false,
             CreatedAt = DateTime.UtcNow
         });
