@@ -8,6 +8,9 @@ public sealed class CreateRepairRequest
     [Range(1, int.MaxValue)]
     public int WarrantyCardId { get; init; }
 
+    [Range(1, int.MaxValue)]
+    public int? ServiceCenterId { get; init; }
+
     [Required, StringLength(4000)]
     public string Description { get; init; } = string.Empty;
 }
@@ -75,7 +78,9 @@ public sealed record RepairRequestResponse(
     RepairRequestStatus Status,
     DateTime CreatedAt,
     DateTime UpdatedAt,
-    IReadOnlyList<RepairStatusHistoryResponse> StatusHistory);
+    IReadOnlyList<RepairStatusHistoryResponse> StatusHistory,
+    int? ServiceCenterId,
+    string? ServiceCenterName);
 
 public sealed record DashboardSummaryResponse(
     int TotalWarrantyCards,
