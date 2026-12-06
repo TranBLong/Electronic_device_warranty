@@ -70,6 +70,17 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
         }
 
         var user = await dbContext.Users.SingleAsync(candidate => candidate.Id == userId, cancellationToken);
+<<<<<<< HEAD
+        if (user.Role == UserRole.Technician &&
+            await dbContext.RepairRequests.AnyAsync(
+                repair => repair.TechnicianId == userId &&
+                          repair.Status == RepairRequestStatus.InProgress,
+                cancellationToken))
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "You still have InProgress repair requests. Ask a manager to reassign those requests before deactivating your account."
+=======
         if (user.Role == UserRole.Admin &&
             user.IsActive &&
             await IsLastActiveAdminAsync(user.Id, cancellationToken))
@@ -77,6 +88,7 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
             return Conflict(new ProblemDetails
             {
                 Title = "Cannot deactivate the last active admin."
+>>>>>>> origin/main
             });
         }
 
@@ -237,6 +249,21 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
             return Conflict(new ProblemDetails { Title = "Email is already registered." });
         }
 
+<<<<<<< HEAD
+        var isDeactivatingTechnician =
+            user.Role == UserRole.Technician &&
+            (request.Role.Value != UserRole.Technician || !request.IsActive);
+        if (isDeactivatingTechnician &&
+            await dbContext.RepairRequests.AnyAsync(
+                repair => repair.TechnicianId == user.Id &&
+                          repair.Status == RepairRequestStatus.InProgress,
+                cancellationToken))
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "This technician still has InProgress repair requests. Reassign those requests before deactivating or changing the technician role."
+            });
+=======
         if (User.TryGetUserId(out var actorId) && actorId == user.Id)
         {
             if (request.Role!.Value != user.Role)
@@ -257,6 +284,7 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
             await IsLastActiveAdminAsync(user.Id, cancellationToken))
         {
             return Conflict(new ProblemDetails { Title = "Cannot remove the last active admin." });
+>>>>>>> origin/main
         }
 
         var credentialsChanged = user.Role != request.Role.Value || user.IsActive != request.IsActive;
@@ -302,6 +330,18 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
             return NotFound();
         }
 
+<<<<<<< HEAD
+        if (user.Role == UserRole.Technician &&
+            await dbContext.RepairRequests.AnyAsync(
+                repair => repair.TechnicianId == id &&
+                          repair.Status == RepairRequestStatus.InProgress,
+                cancellationToken))
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "This technician still has InProgress repair requests. Reassign those requests before deactivating the account."
+            });
+=======
         if (User.TryGetUserId(out var actorId) && actorId == id)
         {
             return Conflict(new ProblemDetails { Title = "You cannot deactivate your own account." });
@@ -312,6 +352,7 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
             await IsLastActiveAdminAsync(user.Id, cancellationToken))
         {
             return Conflict(new ProblemDetails { Title = "Cannot deactivate the last active admin." });
+>>>>>>> origin/main
         }
 
         user.IsActive = false;

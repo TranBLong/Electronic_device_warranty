@@ -107,6 +107,52 @@ public sealed class WarrantyCardRegressionTests
     }
 
     [Fact]
+    public async Task CreateAsync_RejectsFutureStartDate()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var customer = NewUser();
+        var product = NewProduct();
+        database.Context.Users.Add(customer);
+        database.Context.Products.Add(product);
+        await database.Context.SaveChangesAsync();
+
+        var service = new WarrantyCardService(database.Context);
+        var result = await service.CreateAsync(new CreateWarrantyCardRequest
+        {
+            ProductId = product.Id,
+            CustomerId = customer.Id,
+            StartDate = DateTime.UtcNow.Date.AddDays(1)
+        }, CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ServiceErrorCode.Invalid, result.ErrorCode);
+        Assert.Empty(await database.Context.WarrantyCards.ToListAsync());
+    }
+
+    [Fact]
+    public async Task CreateAsync_RejectsWarrantyPeriodThatAlreadyExpired()
+    {
+        await using var database = await TestDatabase.CreateAsync();
+        var customer = NewUser();
+        var product = NewProduct();
+        database.Context.Users.Add(customer);
+        database.Context.Products.Add(product);
+        await database.Context.SaveChangesAsync();
+
+        var service = new WarrantyCardService(database.Context);
+        var result = await service.CreateAsync(new CreateWarrantyCardRequest
+        {
+            ProductId = product.Id,
+            CustomerId = customer.Id,
+            StartDate = DateTime.UtcNow.Date.AddMonths(-13)
+        }, CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(ServiceErrorCode.Invalid, result.ErrorCode);
+        Assert.Empty(await database.Context.WarrantyCards.ToListAsync());
+    }
+
+    [Fact]
     public async Task LookupBySerial_IgnoresVoidedCardAndReturnsLatestValidCard()
     {
         await using var database = await TestDatabase.CreateAsync();

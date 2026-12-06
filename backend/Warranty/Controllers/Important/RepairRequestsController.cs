@@ -144,7 +144,7 @@ public sealed class RepairRequestsController(
     /// Technician cập nhật status job được gán; Admin/Manager cũng được phép override.
     /// </summary>
     /// <summary>Changes the repair request status.</summary>
-    [Authorize(Roles = "Admin,Manager,Technician")]
+    [Authorize(Roles = "Admin,Manager,Receptionist,Technician")]
     [HttpPut("{id:int}/status")]
     public async Task<ActionResult<RepairRequestResponse>> ChangeStatus(
         int id,
@@ -152,8 +152,16 @@ public sealed class RepairRequestsController(
         CancellationToken cancellationToken)
     {
         var isTech = User.IsInRole(nameof(UserRole.Technician));
+        var isReceptionist = User.IsInRole(nameof(UserRole.Receptionist));
         var isManagerOrAdmin = User.IsInAnyRole(nameof(UserRole.Admin), nameof(UserRole.Manager));
-        if (!isTech && !isManagerOrAdmin)
+        if (!isTech && !isReceptionist && !isManagerOrAdmin)
+        {
+            return Forbid();
+        }
+
+        // Receptionist chỉ được xác nhận đã bàn giao thiết bị.
+        // Từ chối trực tiếp ở controller để trả HTTP 403 thay vì lỗi nghiệp vụ 400.
+        if (isReceptionist && request.Status != RepairRequestStatus.Returned)
         {
             return Forbid();
         }
@@ -161,7 +169,19 @@ public sealed class RepairRequestsController(
         if (!User.TryGetUserId(out var actorId)) return Unauthorized();
 
         var result = await repairRequestService.ChangeStatusAsync(
-            id, request, actorId, isTech, isManagerOrAdmin, cancellationToken);
+            id, request, actorId, isTech, isManagerOrAdmin, cancellationToken, isReceptionist);
+        return result.IsSuccess ? Ok(result.Value) : ServiceError<RepairRequestResponse>(result);
+    }
+
+    /// <summary>Reopens a Completed repair request when more repair work or parts are required.</summary>
+    [Authorize(Roles = "Admin,Manager")]
+    [HttpPost("{id:int}/reopen")]
+    public async Task<ActionResult<RepairRequestResponse>> Reopen(
+        int id, ReopenRepairRequestBody request, CancellationToken cancellationToken)
+    {
+        if (!User.TryGetUserId(out var actorId)) return Unauthorized();
+        var result = await repairRequestService.ReopenAsync(
+            id, request.Reason, actorId, cancellationToken);
         return result.IsSuccess ? Ok(result.Value) : ServiceError<RepairRequestResponse>(result);
     }
 
@@ -538,4 +558,11 @@ public sealed class UpdateRepairRequestBody
 {
     [System.ComponentModel.DataAnnotations.StringLength(4000)]
     public string? Description { get; init; }
+}
+
+public sealed class ReopenRepairRequestBody
+{
+    [System.ComponentModel.DataAnnotations.Required]
+    [System.ComponentModel.DataAnnotations.StringLength(1000, MinimumLength = 5)]
+    public required string Reason { get; init; }
 }

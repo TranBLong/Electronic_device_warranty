@@ -23,6 +23,13 @@ public interface IRepairRequestService
         int actorId,
         bool isTechnician,
         bool isManagerOrAdmin,
+        CancellationToken cancellationToken,
+        bool isReceptionist = false);
+
+    Task<ServiceResult<RepairRequestResponse>> ReopenAsync(
+        int repairRequestId,
+        string reason,
+        int actorId,
         CancellationToken cancellationToken);
 
     Task<ServiceResult<RepairPartLineResponse>> AddPartAsync(
