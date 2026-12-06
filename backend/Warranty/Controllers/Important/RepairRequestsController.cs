@@ -241,6 +241,18 @@ public sealed class RepairRequestsController(
         if (repairRequest is null)
             return NotFound();
 
+        if (repairRequest.Status is
+            RepairRequestStatus.Completed or
+            RepairRequestStatus.Returned or
+            RepairRequestStatus.Cancelled)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Description cannot be changed after the repair request has been completed or closed.",
+                Status = StatusCodes.Status409Conflict
+            });
+        }
+
         if (!string.IsNullOrWhiteSpace(request.Description))
         {
             repairRequest.Description = request.Description.Trim();

@@ -139,6 +139,8 @@ export interface Invoice {
   partsTotal: number;
   laborTotal: number;
   totalAmount: number;
+  paidAmount: number;
+  remainingAmount: number;
   status: InvoiceStatus;
   issuedAt: string;
   paidAt?: string | null;

@@ -19,6 +19,9 @@ function mapInvoice(d: any): Invoice {
     issuedAt: d.issuedAt ?? d.IssuedAt,
     paidAt: d.paidAt ?? d.PaidAt,
     customerName: d.customerName ?? d.CustomerName,
+    paidAmount: d.paidAmount ?? d.PaidAmount ?? 0,
+    remainingAmount: d.remainingAmount ?? d.RemainingAmount ??
+      Math.max(0, (d.totalAmount ?? d.TotalAmount ?? 0) - (d.paidAmount ?? d.PaidAmount ?? 0)),
   };
 }
 
@@ -108,7 +111,7 @@ export default function InvoicesPage() {
 
   const openPay = async (invoice: Invoice) => {
     setPayInvoice(invoice);
-    setAmount(String(invoice.totalAmount));
+    setAmount(String(invoice.remainingAmount ?? Math.max(0, invoice.totalAmount - (invoice.paidAmount ?? 0))));
     setMethod('Cash');
     setNote('');
     setPayments([]);
@@ -285,6 +288,8 @@ export default function InvoicesPage() {
         {payInvoice && (
           <div className="space-y-3">
             <p className="text-sm text-slate-600">Tổng hóa đơn: {money(payInvoice.totalAmount)}</p>
+            <p className="text-sm text-slate-600">Đã thanh toán: {money(payInvoice.paidAmount ?? 0)}</p>
+            <p className="text-sm font-medium text-slate-800">Còn phải thanh toán: {money(payInvoice.remainingAmount ?? payInvoice.totalAmount - (payInvoice.paidAmount ?? 0))}</p>
             <Input label="Số tiền" type="number" min="1" value={amount} onChange={(e) => setAmount(e.target.value)} required />
             <Select
               label="Hình thức"

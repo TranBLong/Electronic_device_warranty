@@ -25,6 +25,7 @@ public sealed class InvoicesController(AppDbContext db) : ControllerBase
         CancellationToken ct)
     {
         var q = db.Invoices.AsNoTracking()
+            .Include(i => i.Payments)
             .Include(i => i.RepairRequest)
                 .ThenInclude(r => r.WarrantyCard)
                 .ThenInclude(w => w.Customer)
@@ -117,6 +118,7 @@ public sealed class InvoicesController(AppDbContext db) : ControllerBase
 
         var items = await db.Invoices
             .AsNoTracking()
+            .Include(i => i.Payments)
             .Include(i => i.RepairRequest)
                 .ThenInclude(r => r.WarrantyCard)
             .Where(i => i.RepairRequest.WarrantyCard.CustomerId == uid)
@@ -255,7 +257,9 @@ public sealed class InvoicesController(AppDbContext db) : ControllerBase
         i.Status.ToString(),
         i.IssuedAt,
         i.PaidAt,
-        i.RepairRequest?.WarrantyCard?.Customer?.FullName
+        i.RepairRequest?.WarrantyCard?.Customer?.FullName,
+        i.Payments.Sum(payment => payment.Amount),
+        Math.Max(0m, i.TotalAmount - i.Payments.Sum(payment => payment.Amount))
     );
 }
 
@@ -280,5 +284,7 @@ public sealed record InvoiceResponse(
     string Status,
     DateTime IssuedAt,
     DateTime? PaidAt,
-    string? CustomerName
+    string? CustomerName,
+    decimal PaidAmount,
+    decimal RemainingAmount
 );
