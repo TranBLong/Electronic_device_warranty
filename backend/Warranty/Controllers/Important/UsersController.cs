@@ -70,6 +70,16 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
         }
 
         var user = await dbContext.Users.SingleAsync(candidate => candidate.Id == userId, cancellationToken);
+        if (user.Role == UserRole.Admin &&
+            user.IsActive &&
+            await IsLastActiveAdminAsync(user.Id, cancellationToken))
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Cannot deactivate the last active admin."
+            });
+        }
+
         user.IsActive = false;
         await RevokeRefreshTokensAsync(userId, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -227,6 +237,28 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
             return Conflict(new ProblemDetails { Title = "Email is already registered." });
         }
 
+        if (User.TryGetUserId(out var actorId) && actorId == user.Id)
+        {
+            if (request.Role!.Value != user.Role)
+            {
+                return Conflict(new ProblemDetails { Title = "You cannot change your own role." });
+            }
+
+            if (!request.IsActive)
+            {
+                return Conflict(new ProblemDetails { Title = "You cannot deactivate your own account." });
+            }
+        }
+
+        var willBeActiveAdmin = request.Role!.Value == UserRole.Admin && request.IsActive;
+        if (user.Role == UserRole.Admin &&
+            user.IsActive &&
+            !willBeActiveAdmin &&
+            await IsLastActiveAdminAsync(user.Id, cancellationToken))
+        {
+            return Conflict(new ProblemDetails { Title = "Cannot remove the last active admin." });
+        }
+
         var credentialsChanged = user.Role != request.Role.Value || user.IsActive != request.IsActive;
         user.FullName = request.FullName.Trim();
         user.Email = email;
@@ -270,6 +302,18 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
             return NotFound();
         }
 
+        if (User.TryGetUserId(out var actorId) && actorId == id)
+        {
+            return Conflict(new ProblemDetails { Title = "You cannot deactivate your own account." });
+        }
+
+        if (user.Role == UserRole.Admin &&
+            user.IsActive &&
+            await IsLastActiveAdminAsync(user.Id, cancellationToken))
+        {
+            return Conflict(new ProblemDetails { Title = "Cannot deactivate the last active admin." });
+        }
+
         user.IsActive = false;
         await RevokeRefreshTokensAsync(id, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -281,6 +325,16 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
         await dbContext.RefreshTokens
             .Where(token => token.UserId == userId && !token.IsRevoked)
             .ExecuteUpdateAsync(update => update.SetProperty(token => token.IsRevoked, true), cancellationToken);
+    }
+
+    private async Task<bool> IsLastActiveAdminAsync(int userId, CancellationToken cancellationToken)
+    {
+        var otherActiveAdmins = await dbContext.Users.CountAsync(
+            candidate => candidate.Id != userId &&
+                         candidate.Role == UserRole.Admin &&
+                         candidate.IsActive,
+            cancellationToken);
+        return otherActiveAdmins == 0;
     }
 
     private static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();

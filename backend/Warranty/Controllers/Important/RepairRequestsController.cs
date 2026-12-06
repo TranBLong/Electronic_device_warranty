@@ -165,6 +165,66 @@ public sealed class RepairRequestsController(
         return result.IsSuccess ? Ok(result.Value) : ServiceError<RepairRequestResponse>(result);
     }
 
+    /// <summary>Sets chargeable flag and labor cost before an invoice is created.</summary>
+    [Authorize(Roles = "Admin,Manager,Receptionist")]
+    [HttpPut("{id:int}/billing")]
+    public async Task<ActionResult<RepairBillingResponse>> UpdateBilling(
+        int id,
+        UpdateRepairBillingRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (request.LaborCost < 0)
+        {
+            return BadRequest(new ProblemDetails { Title = "Labor cost cannot be negative." });
+        }
+
+        var repairRequest = await dbContext.RepairRequests
+            .SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
+        if (repairRequest is null)
+        {
+            return NotFound();
+        }
+
+        if (repairRequest.Status == RepairRequestStatus.Cancelled)
+        {
+            return BadRequest(new ProblemDetails
+            {
+                Title = "Cannot set billing on a cancelled repair request."
+            });
+        }
+
+        if (await dbContext.Invoices.AnyAsync(invoice => invoice.RepairRequestId == id, cancellationToken))
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "Billing cannot be changed after an invoice has been created."
+            });
+        }
+
+        repairRequest.IsChargeable = request.IsChargeable;
+        repairRequest.LaborCost = request.LaborCost;
+        repairRequest.UpdatedAt = DateTime.UtcNow;
+        repairRequest.RowVersion = Guid.NewGuid();
+
+        try
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "This repair request has been modified by another user. Please reload and try again.",
+                Status = StatusCodes.Status409Conflict
+            });
+        }
+
+        return Ok(new RepairBillingResponse(
+            repairRequest.Id,
+            repairRequest.IsChargeable,
+            repairRequest.LaborCost));
+    }
+
     /// <summary>Updates a repair request.</summary>
     [Authorize(Roles = "Admin,Manager,Receptionist")]
     [HttpPut("{id:int}")]
