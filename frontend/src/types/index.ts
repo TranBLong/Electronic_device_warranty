@@ -71,6 +71,8 @@ export interface RepairStatusHistory {
 export interface RepairRequest {
   id: number;
   warrantyCardId: number;
+  serviceCenterId?: number | null;
+  serviceCenterName?: string | null;
   customerId: number;
   customerName: string;
   receptionistId?: number | null;
