@@ -1,7 +1,7 @@
 import { ChangeEvent, DragEvent, FormEvent, useEffect, useState } from 'react';
 import { api, getErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/authStore';
-import type { RepairRequest, WarrantyCard, User, RepairRequestStatus, RepairPartLine, Part, RepairRequestAttachment } from '../types';
+import type { RepairRequest, WarrantyCard, User, RepairRequestStatus, RepairPartLine, Part, RepairRequestAttachment, ServiceCenter } from '../types';
 import { Download, ImagePlus, Plus, Pencil, Trash2, Eye } from 'lucide-react';
 import { format } from 'date-fns';
 import { Button, Alert, PageHeader, EmptyState, Select, TextArea, Input, Modal, DetailGrid, DetailItem } from '../components/ui';
@@ -13,6 +13,8 @@ function mapReq(d: any): RepairRequest {
   return {
     id: d.id ?? d.Id,
     warrantyCardId: d.warrantyCardId ?? d.WarrantyCardId,
+    serviceCenterId: d.serviceCenterId ?? d.ServiceCenterId ?? null,
+    serviceCenterName: d.serviceCenterName ?? d.ServiceCenterName ?? null,
     customerId: d.customerId ?? d.CustomerId,
     customerName: d.customerName ?? d.CustomerName ?? '',
     receptionistId: d.receptionistId ?? d.ReceptionistId,
@@ -51,10 +53,11 @@ export default function RepairRequestsPage() {
   const isCustomer = hasRole('Customer');
   const [items, setItems] = useState<RepairRequest[]>([]);
   const [cards, setCards] = useState<WarrantyCard[]>([]);
+  const [serviceCenters, setServiceCenters] = useState<ServiceCenter[]>([]);
   const [technicians, setTechnicians] = useState<User[]>([]);
   const [error, setError] = useState('');
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ warrantyCardId: 0, description: '' });
+  const [form, setForm] = useState({ warrantyCardId: 0, serviceCenterId: 0, description: '' });
   const [assignId, setAssignId] = useState<number | null>(null);
   const [techId, setTechId] = useState(0);
   const [editId, setEditId] = useState<number | null>(null);
@@ -106,6 +109,21 @@ export default function RepairRequestsPage() {
       cardPage += 1;
     } while (cardPage <= cardTotalPages);
     setCards(allCards);
+  };
+
+  const loadServiceCenters = async () => {
+    const { data } = await api.get('/api/service-centers', {
+      params: { pageNumber: 1, pageSize: 100, sortBy: 'name', sortDir: 'asc' },
+    });
+    const parsed = parsePaged(data, (d: any): ServiceCenter => ({
+      id: d.id ?? d.Id,
+      name: d.name ?? d.Name,
+      address: d.address ?? d.Address,
+      phone: d.phone ?? d.Phone,
+      isActive: d.isActive ?? d.IsActive,
+      createdAt: d.createdAt ?? d.CreatedAt,
+    }));
+    setServiceCenters(parsed.items.filter((center) => center.isActive));
   };
 
   const loadAllParts = async () => {
@@ -252,9 +270,13 @@ export default function RepairRequestsPage() {
     e.preventDefault();
     setError('');
     try {
-      await api.post('/api/repair-requests', form);
+      await api.post('/api/repair-requests', {
+        warrantyCardId: form.warrantyCardId,
+        serviceCenterId: form.serviceCenterId || null,
+        description: form.description,
+      });
       setShowForm(false);
-      setForm({ warrantyCardId: 0, description: '' });
+      setForm({ warrantyCardId: 0, serviceCenterId: 0, description: '' });
       await load();
     } catch (err) {
       setError(getErrorMessage(err));
@@ -431,9 +453,9 @@ export default function RepairRequestsPage() {
   };
 
   const openCreate = () => {
-    setForm({ warrantyCardId: 0, description: '' });
+    setForm({ warrantyCardId: 0, serviceCenterId: 0, description: '' });
     setShowForm(true);
-    void loadAllCards();
+    void Promise.all([loadAllCards(), loadServiceCenters()]).catch((err) => setError(getErrorMessage(err)));
   };
 
   return (
@@ -469,6 +491,17 @@ export default function RepairRequestsPage() {
               label: `#${c.id} — ${c.productName || `SP #${c.productId}`}`,
             }))}
             required
+          />
+          <Select
+            label="Trung tâm bảo hành"
+            value={form.serviceCenterId}
+            onValueChange={(value) => setForm({ ...form, serviceCenterId: +value })}
+            placeholder="-- Chọn trung tâm bảo hành --"
+            options={serviceCenters.map((center) => ({
+              value: center.id,
+              label: `${center.name} — ${center.address}`,
+            }))}
+            required={isCustomer}
           />
           <TextArea label="Mô tả sự cố" value={form.description}
             onChange={(e) => setForm({ ...form, description: e.target.value })} required />
@@ -580,6 +613,7 @@ export default function RepairRequestsPage() {
             isCustomer
               ? { key: 'product', label: 'Sản phẩm', width: 280 }
               : { key: 'customer', label: 'Khách hàng', width: 190 },
+            { key: 'serviceCenter', label: 'Trung tâm bảo hành', width: 220 },
             { key: 'status', label: 'Trạng thái', width: 160 },
             { key: 'technician', label: 'Kỹ thuật viên', width: 190 },
             { key: 'actions', label: 'Thao tác', width: 420, hideable: false },
@@ -596,6 +630,7 @@ export default function RepairRequestsPage() {
               ) : (
                 <SortHeader label="Khách hàng" column="customer" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               )}
+              <th className="px-4 py-3 text-xs font-semibold uppercase">Trung tâm bảo hành</th>
               <SortHeader label="Trạng thái" column="status" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Kỹ thuật viên" column="technician" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <th className="px-4 py-3 text-right text-xs font-semibold uppercase">
@@ -620,6 +655,7 @@ export default function RepairRequestsPage() {
                     {r.customerName || `#${r.customerId}`}
                   </td>
                 )}
+                <td>{r.serviceCenterName || <span className="text-slate-400">Chưa chọn</span>}</td>
                 <td>
                   <span className={statusColor[r.status] || 'badge-neutral'}>
                     {r.status}
@@ -704,6 +740,7 @@ export default function RepairRequestsPage() {
           <DetailGrid>
             <DetailItem label="Khách hàng">{viewDetail.customerName || `#${viewDetail.customerId}`}</DetailItem>
             <DetailItem label="Phiếu bảo hành">#{viewDetail.warrantyCardId}</DetailItem>
+            <DetailItem label="Trung tâm bảo hành">{viewDetail.serviceCenterName || 'Chưa chọn'}</DetailItem>
             <DetailItem label="Trạng thái">{viewDetail.status}</DetailItem>
             <DetailItem label="Kỹ thuật viên">{viewDetail.technicianName || 'Chưa gán'}</DetailItem>
             <DetailItem label="Ngày tạo">{viewDetail.createdAt ? format(new Date(viewDetail.createdAt), 'dd/MM/yyyy HH:mm') : '—'}</DetailItem>
