@@ -34,7 +34,7 @@ public sealed class WarrantyApiTests
         Assert.Equal(1000, await testDatabase.Context.Users.CountAsync());
         Assert.Equal(325, await testDatabase.Context.Products.CountAsync());
         Assert.Equal(28, await testDatabase.Context.RepairRequests.CountAsync());
-        Assert.Equal(56, await testDatabase.Context.RepairRequestStatusHistories.CountAsync());
+        Assert.Equal(57, await testDatabase.Context.RepairRequestStatusHistories.CountAsync());
         Assert.Equal(5, await testDatabase.Context.RefreshTokens.CountAsync());
         Assert.All(await testDatabase.Context.Users.Select(user => user.Id).ToListAsync(), id => Assert.True(id > 0));
         Assert.All(await testDatabase.Context.Products.Select(product => product.Id).ToListAsync(), id => Assert.True(id > 0));
