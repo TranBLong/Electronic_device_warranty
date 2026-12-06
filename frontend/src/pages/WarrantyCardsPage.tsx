@@ -7,6 +7,7 @@ import { format } from 'date-fns';
 import { Button, Alert, PageHeader, EmptyState, Select, Input, Modal, DetailGrid, DetailItem } from '../components/ui';
 import { SortHeader } from '../components/SortHeader';
 import { Pagination, parsePaged } from '../components/Pagination';
+import { TableColumnSettings } from '../components/TableColumnSettings';
 
 function mapCard(d: any): WarrantyCard {
   return {
@@ -31,6 +32,7 @@ const statusColor: Record<string, string> = {
 export default function WarrantyCardsPage() {
   const { hasRole } = useAuthStore();
   const canWrite = hasRole('Admin', 'Manager', 'Receptionist');
+  const isCustomer = hasRole('Customer');
   const [items, setItems] = useState<WarrantyCard[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<User[]>([]);
@@ -279,11 +281,28 @@ export default function WarrantyCardsPage() {
       </div>
 
       <div className="card overflow-x-auto">
-        <table className="data-table">
+        <TableColumnSettings
+          tableId="warranty-cards"
+          columns={isCustomer ? [
+            { key: 'product', label: 'Sản phẩm', width: 300 },
+            { key: 'endDate', label: 'Kết thúc', width: 180 },
+            { key: 'status', label: 'Trạng thái', width: 180 },
+            { key: 'actions', label: 'Thao tác', width: 150, hideable: false },
+          ] : [
+            { key: 'product', label: 'Sản phẩm', width: 250 },
+            { key: 'customer', label: 'Khách hàng', width: 200 },
+            { key: 'endDate', label: 'Kết thúc', width: 160 },
+            { key: 'status', label: 'Trạng thái', width: 160 },
+            { key: 'actions', label: 'Thao tác', width: 150, hideable: false },
+          ]}
+        />
+        <table className="data-table warranty-table" data-column-table="warranty-cards">
           <thead>
             <tr>
               <SortHeader label="Sản phẩm" column="productName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              <SortHeader label="Khách hàng" column="customerName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              {!isCustomer && (
+                <SortHeader label="Khách hàng" column="customerName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              )}
               <SortHeader label="Kết thúc" column="endDate" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Trạng thái" column="status" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <th className="px-4 py-3 text-right text-xs font-semibold uppercase">Thao tác</th>
@@ -293,12 +312,19 @@ export default function WarrantyCardsPage() {
             {items.map((c) => (
               <tr key={c.id}>
                 <td>{c.productName || `SP #${c.productId}`}</td>
-                <td>{c.customerName || `KH #${c.customerId}`}</td>
+                {!isCustomer && (
+                  <td>{c.customerName || `KH #${c.customerId}`}</td>
+                )}
                 <td>{c.endDate ? format(new Date(c.endDate), 'dd/MM/yyyy') : '-'}</td>
                 <td><span className={statusColor[c.status] || 'badge-neutral'}>{c.status}</span></td>
                 <td className="text-right whitespace-nowrap space-x-1">
-                  <button type="button" className="btn-ghost btn-sm" title="Chi tiết" onClick={() => setDetail(c)}>
-                    <Eye size={14} />
+                  <button
+                    type="button"
+                    className="warranty-action-btn"
+                    title="Xem chi tiết"
+                    onClick={() => setDetail(c)}
+                  >
+                    <Eye size={16} />
                   </button>
                   {canWrite && (
                     <>

@@ -7,6 +7,7 @@ import { format } from 'date-fns';
 import { Button, Input, Alert, Modal, EmptyState, Select, DetailGrid, DetailItem } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
 import { SortHeader } from '../components/SortHeader';
+import { TableColumnSettings } from '../components/TableColumnSettings';
 
 function mapProduct(d: any): Product {
   return {
@@ -237,7 +238,19 @@ export default function ProductsPage() {
       </div>
 
       <div className="card overflow-x-auto">
-        <table className="data-table">
+        <TableColumnSettings
+          tableId="products"
+          columns={[
+            { key: 'name', label: 'Tên sản phẩm', width: 230 },
+            { key: 'brand', label: 'Hãng', width: 150 },
+            { key: 'model', label: 'Model', width: 160 },
+            { key: 'serial', label: 'Serial', width: 180 },
+            { key: 'warranty', label: 'Bảo hành', width: 120 },
+            { key: 'category', label: 'Danh mục', width: 170 },
+            { key: 'actions', label: 'Thao tác', width: 150, hideable: false },
+          ]}
+        />
+        <table className="data-table" data-column-table="products">
           <thead>
             <tr>
               <SortHeader label="Tên" column="name" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />

@@ -6,6 +6,7 @@ import { Eye, Plus, Pencil, Trash2 } from 'lucide-react';
 import { Button, Input, Alert, Modal, PageHeader, EmptyState, DetailGrid, DetailItem } from '../components/ui';
 import { SortHeader } from '../components/SortHeader';
 import { Pagination, parsePaged } from '../components/Pagination';
+import { TableColumnSettings } from '../components/TableColumnSettings';
 
 function map(d: any): ServiceCenter {
   return {
@@ -139,7 +140,18 @@ export default function ServiceCentersPage() {
         </div>
       </div>
       <div className="card overflow-x-auto">
-        <table className="data-table">
+        <TableColumnSettings
+          tableId="service-centers"
+          columns={[
+            { key: 'name', label: 'Tên trung tâm', width: 200 },
+            { key: 'address', label: 'Địa chỉ', width: 280 },
+            { key: 'phone', label: 'Số điện thoại', width: 150 },
+            { key: 'status', label: 'Trạng thái', width: 140 },
+            { key: 'id', label: 'ID', width: 100 },
+            { key: 'actions', label: 'Thao tác', width: 160, hideable: false },
+          ]}
+        />
+        <table className="data-table" data-column-table="service-centers">
           <thead>
             <tr>
               <SortHeader label="Tên" column="name" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />

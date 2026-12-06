@@ -6,6 +6,7 @@ import { Alert, Button, Input, Modal, PageHeader, Select } from '../components/u
 import { Pagination, parsePaged } from '../components/Pagination';
 import { useAuthStore } from '../store/authStore';
 import type { Invoice, Payment, PaymentMethod } from '../types';
+import { TableColumnSettings } from '../components/TableColumnSettings';
 
 function mapInvoice(d: any): Invoice {
   return {
@@ -204,12 +205,26 @@ export default function InvoicesPage() {
         </div>
       )}
       <div className="card overflow-x-auto">
-        <table className="w-full text-sm">
+        <TableColumnSettings
+          tableId="invoices"
+          columns={[
+            { key: 'invoiceNumber', label: 'Số hóa đơn', width: 190 },
+            { key: 'repairRequest', label: 'Phiếu sửa chữa', width: 140 },
+            ...(!isCustomer ? [{ key: 'customer', label: 'Khách hàng', width: 200 }] : []),
+            { key: 'total', label: 'Tổng tiền', width: 160 },
+            { key: 'status', label: 'Trạng thái', width: 150 },
+            { key: 'issuedAt', label: 'Ngày lập', width: 190 },
+            ...(canBill ? [{ key: 'actions', label: 'Thao tác', width: 180, hideable: false }] : []),
+          ]}
+        />
+        <table className="w-full text-sm" data-column-table="invoices">
           <thead>
             <tr className="text-left text-slate-500 border-b">
               <th className="px-4 py-3">Số HĐ</th>
               <th className="px-4 py-3">Phiếu</th>
-              <th className="px-4 py-3">Khách</th>
+              {!isCustomer && (
+                <th className="px-4 py-3">Khách</th>
+              )}
               <th className="px-4 py-3">Tổng</th>
               <th className="px-4 py-3">Trạng thái</th>
               <th className="px-4 py-3">Ngày lập</th>
@@ -219,7 +234,7 @@ export default function InvoicesPage() {
           <tbody>
             {items.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
+                <td colSpan={canBill ? 7 : 6} className="px-4 py-10 text-center text-slate-400">
                   <Receipt className="mx-auto mb-2" size={20} />
                   Chưa có hóa đơn
                 </td>
@@ -229,7 +244,9 @@ export default function InvoicesPage() {
               <tr key={inv.id} className="border-b border-slate-100">
                 <td className="px-4 py-3 font-medium">{inv.invoiceNumber}</td>
                 <td className="px-4 py-3">#{inv.repairRequestId}</td>
-                <td className="px-4 py-3">{inv.customerName || '—'}</td>
+                {!isCustomer && (
+                  <td className="px-4 py-3">{inv.customerName || '—'}</td>
+                )}
                 <td className="px-4 py-3">{money(inv.totalAmount)}</td>
                 <td className="px-4 py-3">{statusLabel[inv.status] || inv.status}</td>
                 <td className="px-4 py-3">{format(new Date(inv.issuedAt), 'dd/MM/yyyy HH:mm')}</td>

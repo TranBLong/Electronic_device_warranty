@@ -6,6 +6,7 @@ import { Alert, Button, Input, PageHeader, TextArea } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
 import { useAuthStore } from '../store/authStore';
 import type { Feedback } from '../types';
+import { TableColumnSettings } from '../components/TableColumnSettings';
 
 function mapItem(d: any): Feedback {
   return {
@@ -147,7 +148,17 @@ export default function FeedbacksPage() {
 
       {canReview && (
         <div className="card overflow-x-auto">
-          <table className="w-full text-sm">
+          <TableColumnSettings
+            tableId="feedbacks"
+            columns={[
+              { key: 'repairRequest', label: 'Phiếu', width: 130 },
+              { key: 'customer', label: 'Khách hàng', width: 200 },
+              { key: 'rating', label: 'Số sao', width: 100 },
+              { key: 'comment', label: 'Nhận xét', width: 350 },
+              { key: 'createdAt', label: 'Ngày', width: 180 },
+            ]}
+          />
+          <table className="w-full text-sm" data-column-table="feedbacks">
             <thead>
               <tr className="text-left text-slate-500 border-b">
                 <th className="px-4 py-3">Phiếu</th>

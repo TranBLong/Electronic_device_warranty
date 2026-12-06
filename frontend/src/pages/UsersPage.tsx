@@ -7,6 +7,7 @@ import { format } from 'date-fns';
 import { Button, Alert, Modal, Select, DetailGrid, DetailItem } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
 import { SortHeader } from '../components/SortHeader';
+import { TableColumnSettings } from '../components/TableColumnSettings';
 
 function mapUser(d: any): User {
   return {
@@ -269,7 +270,19 @@ export default function UsersPage() {
       </div>
 
       <div className="card overflow-x-auto">
-        <table className="data-table">
+        <TableColumnSettings
+          tableId="users"
+          columns={[
+            { key: 'fullName', label: 'Họ tên', width: 190 },
+            { key: 'email', label: 'Email', width: 230 },
+            { key: 'phone', label: 'Số điện thoại', width: 150 },
+            { key: 'role', label: 'Vai trò', width: 130 },
+            { key: 'status', label: 'Trạng thái', width: 130 },
+            { key: 'createdAt', label: 'Ngày tạo', width: 150 },
+            { key: 'actions', label: 'Thao tác', width: 160, hideable: false },
+          ]}
+        />
+        <table className="data-table" data-column-table="users">
           <thead>
             <tr>
               <SortHeader label="Họ tên" column="fullname" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />

@@ -80,3 +80,88 @@
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
 ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+/* Warranty cards table */
+.warranty-table {
+  width: 100%;
+  min-width: 650px;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+}
+
+.warranty-table thead {
+  background: #f8fafc;
+}
+
+.warranty-table th {
+  height: 52px;
+  padding: 0 20px;
+  color: #64748b;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  white-space: nowrap;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.warranty-table td {
+  height: 60px;
+  padding: 12px 20px;
+  color: #475569;
+  border-bottom: 1px solid #f1f5f9;
+  vertical-align: middle;
+}
+
+.warranty-table tbody tr {
+  transition: background-color 0.2s ease;
+}
+
+.warranty-table tbody tr:hover {
+  background-color: #f5f8ff;
+}
+
+.warranty-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* Product name */
+.warranty-table tbody td:first-child {
+  color: #1e293b;
+  font-weight: 600;
+}
+
+/* Status badges */
+.warranty-table .badge {
+  min-width: 76px;
+  justify-content: center;
+  padding: 5px 11px;
+  font-size: 11px;
+}
+
+/* Detail button */
+.warranty-action-btn {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  color: #64748b;
+  background: transparent;
+  transition: all 0.2s ease;
+}
+
+.warranty-action-btn:hover {
+  color: #2563eb;
+  background: #eff6ff;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+  .warranty-table th,
+  .warranty-table td {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+}

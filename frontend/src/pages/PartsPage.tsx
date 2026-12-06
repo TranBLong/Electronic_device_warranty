@@ -6,6 +6,7 @@ import { Eye, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { Alert, Button, DetailGrid, DetailItem, Modal } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
 import { SortHeader } from '../components/SortHeader';
+import { TableColumnSettings } from '../components/TableColumnSettings';
 
 function mapPart(d: any): Part {
   return {
@@ -201,7 +202,16 @@ export default function PartsPage() {
       </Modal>
 
       <div className="card overflow-x-auto">
-        <table className="w-full text-sm">
+        <TableColumnSettings
+          tableId="parts"
+          columns={[
+            { key: 'code', label: 'Mã linh kiện', width: 160 },
+            { key: 'name', label: 'Tên linh kiện', width: 300 },
+            { key: 'stock', label: 'Tồn kho', width: 150 },
+            { key: 'actions', label: 'Thao tác', width: 160, hideable: false },
+          ]}
+        />
+        <table className="w-full text-sm" data-column-table="parts">
           <thead className="bg-slate-50 text-slate-600 border-b">
             <tr>
               <SortHeader label="Mã" column="code" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />

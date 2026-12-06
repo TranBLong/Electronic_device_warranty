@@ -7,6 +7,7 @@ import { format } from 'date-fns';
 import { Button, Alert, PageHeader, EmptyState, Select, TextArea, Input, Modal, DetailGrid, DetailItem } from '../components/ui';
 import { SortHeader } from '../components/SortHeader';
 import { Pagination, parsePaged } from '../components/Pagination';
+import { TableColumnSettings } from '../components/TableColumnSettings';
 
 function mapReq(d: any): RepairRequest {
   return {
@@ -571,7 +572,17 @@ export default function RepairRequestsPage() {
       </div>
 
       <div className="card overflow-x-auto">
-        <table className="data-table">
+        <TableColumnSettings
+          tableId="repair-requests"
+          columns={[
+            { key: 'id', label: 'Mã yêu cầu', width: 100 },
+            { key: 'customer', label: 'Khách hàng', width: 190 },
+            { key: 'status', label: 'Trạng thái', width: 160 },
+            { key: 'technician', label: 'Kỹ thuật viên', width: 190 },
+            { key: 'actions', label: 'Thao tác', width: 420, hideable: false },
+          ]}
+        />
+        <table className="data-table" data-column-table="repair-requests">
           <thead>
             <tr>
               <SortHeader label="ID" column="id" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
