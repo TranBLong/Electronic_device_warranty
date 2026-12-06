@@ -216,6 +216,16 @@ public sealed class RepairRequestService(AppDbContext dbContext)
                 "Use the dedicated cancellation operation to cancel a repair request.");
         }
 
+        // Không được bắt đầu sửa chữa khi chưa có kỹ thuật viên phụ trách.
+        if (repairRequest.Status == RepairRequestStatus.Received &&
+            request.Status == RepairRequestStatus.InProgress &&
+            repairRequest.TechnicianId is null)
+        {
+            return Failure<RepairRequestResponse>(
+                ServiceErrorCode.Invalid,
+                "Assign an active technician before starting the repair.");
+        }
+
         // Quy trình hợp lệ: Received -> InProgress -> Completed -> Returned.
         var isValidTransition =
             (repairRequest.Status == RepairRequestStatus.Received &&
@@ -524,11 +534,15 @@ public sealed class RepairRequestService(AppDbContext dbContext)
                     "Repair request was not found.");
             }
 
-            if (repairRequest.Status == RepairRequestStatus.Returned)
+            // Chỉ cho phép hủy khi phiếu chưa hoàn tất sửa chữa.
+            // Completed/Returned là trạng thái đã hoàn tất nghiệp vụ.
+            if (repairRequest.Status is not (
+                RepairRequestStatus.Received or
+                RepairRequestStatus.InProgress))
             {
                 return Failure<RepairRequestResponse>(
                     ServiceErrorCode.Invalid,
-                    "Cannot cancel a returned request.");
+                    "Only Received or InProgress repair requests can be cancelled.");
             }
 
             // Hủy phiếu lần thứ hai không hoàn kho thêm lần nữa.

@@ -107,6 +107,34 @@ public sealed class WarrantyCardService(AppDbContext dbContext) : IWarrantyCardS
                     "Invalid warranty status.");
             }
 
+            // Không vô hiệu hóa thẻ khi phiếu sửa chữa vẫn chưa đóng.
+            if (request.Status.Value == WarrantyStatus.Voided &&
+                card.Status != WarrantyStatus.Voided &&
+                await dbContext.RepairRequests.AnyAsync(
+                    repair => repair.WarrantyCardId == card.Id &&
+                              repair.Status != RepairRequestStatus.Returned &&
+                              repair.Status != RepairRequestStatus.Cancelled,
+                    cancellationToken))
+            {
+                return ServiceResult<WarrantyCardResponse>.Failure(
+                    ServiceErrorCode.Conflict,
+                    "Cannot void a warranty card while it has an open repair request.");
+            }
+
+            // Không kích hoạt lại thẻ Voided nếu sản phẩm đã có một thẻ hợp lệ khác.
+            if (request.Status.Value == WarrantyStatus.Active &&
+                card.Status == WarrantyStatus.Voided &&
+                await dbContext.WarrantyCards.AnyAsync(
+                    other => other.ProductId == card.ProductId &&
+                             other.Id != card.Id &&
+                             other.Status != WarrantyStatus.Voided,
+                    cancellationToken))
+            {
+                return ServiceResult<WarrantyCardResponse>.Failure(
+                    ServiceErrorCode.Conflict,
+                    "Another non-voided warranty card already exists for this product.");
+            }
+
             card.Status = request.Status.Value;
         }
 
