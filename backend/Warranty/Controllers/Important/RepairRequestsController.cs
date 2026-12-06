@@ -159,6 +159,13 @@ public sealed class RepairRequestsController(
             return Forbid();
         }
 
+        // Receptionist chỉ được xác nhận đã bàn giao thiết bị.
+        // Từ chối trực tiếp ở controller để trả HTTP 403 thay vì lỗi nghiệp vụ 400.
+        if (isReceptionist && request.Status != RepairRequestStatus.Returned)
+        {
+            return Forbid();
+        }
+
         if (!User.TryGetUserId(out var actorId)) return Unauthorized();
 
         var result = await repairRequestService.ChangeStatusAsync(
