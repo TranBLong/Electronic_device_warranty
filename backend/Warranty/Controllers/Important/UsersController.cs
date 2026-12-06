@@ -70,6 +70,18 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
         }
 
         var user = await dbContext.Users.SingleAsync(candidate => candidate.Id == userId, cancellationToken);
+        if (user.Role == UserRole.Technician &&
+            await dbContext.RepairRequests.AnyAsync(
+                repair => repair.TechnicianId == userId &&
+                          repair.Status == RepairRequestStatus.InProgress,
+                cancellationToken))
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "You still have InProgress repair requests. Ask a manager to reassign those requests before deactivating your account."
+            });
+        }
+
         user.IsActive = false;
         await RevokeRefreshTokensAsync(userId, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
