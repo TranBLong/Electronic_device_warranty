@@ -184,29 +184,32 @@ public sealed class InvoicesController(AppDbContext db) : ControllerBase
                 p => p.UnitPrice * p.Quantity
             );
 
-            var labor = req.LaborTotal;
+            var labor = rr.LaborCost;
 
             if (labor < 0)
             {
                 return BadRequest(new ProblemDetails
                 {
-                    Title = "Labor total cannot be negative."
+                    Title = "Labor cost cannot be negative."
                 });
             }
+
+            // Cùng quy ước với DatabaseSeeder:
+            // trong bảo hành thì khách trả 0, dù linh kiện có giá vốn.
+            var total = rr.IsChargeable ? partsTotal + labor : 0m;
 
             var invoice = new Invoice
             {
                 RepairRequestId = rr.Id,
                 InvoiceNumber = $"INV-{DateTime.UtcNow:yyyyMMdd}-{rr.Id:D5}",
                 PartsTotal = partsTotal,
-                LaborTotal = labor,
-                TotalAmount = partsTotal + labor,
-                // Hóa đơn 0 đồng được xem là đã thanh toán, không cần tạo Payment.
-                Status = partsTotal + labor == 0
+                LaborTotal = rr.IsChargeable ? labor : 0m,
+                TotalAmount = total,
+                Status = total == 0
                     ? InvoiceStatus.Paid
                     : InvoiceStatus.Unpaid,
                 IssuedAt = DateTime.UtcNow,
-                PaidAt = partsTotal + labor == 0
+                PaidAt = total == 0
                     ? DateTime.UtcNow
                     : null
             };
@@ -264,8 +267,8 @@ public sealed class CreateInvoiceRequest
 {
     public int RepairRequestId { get; init; }
 
-    // Giữ thuộc tính để tương thích với Frontend cũ.
-    // Backend không sử dụng giá trị này để tính hóa đơn.
+    // Giữ để frontend cũ không vỡ contract.
+    // Backend không dùng hai field này; tiền công lấy từ RepairRequest.LaborCost.
     public decimal PartsTotal { get; init; } = -1;
 
     public decimal LaborTotal { get; init; }

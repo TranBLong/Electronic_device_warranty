@@ -78,11 +78,15 @@ public sealed class PaymentsController(
             if (invoice is null)
                 return NotFound();
 
-            if (invoice.Status == InvoiceStatus.Paid)
+            if (invoice.Status is InvoiceStatus.Paid or InvoiceStatus.Cancelled)
+            {
                 return Conflict(new ProblemDetails
                 {
-                    Title = "Invoice has already been paid."
+                    Title = invoice.Status == InvoiceStatus.Cancelled
+                        ? "Cancelled invoices cannot accept payments."
+                        : "Invoice has already been paid."
                 });
+            }
 
             var paidSoFar = invoice.Payments.Sum(p => p.Amount);
 

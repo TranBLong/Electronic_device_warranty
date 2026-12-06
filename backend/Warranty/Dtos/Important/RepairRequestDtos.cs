@@ -33,6 +33,19 @@ public sealed class AddRepairPartRequest
     public int Quantity { get; init; }
 }
 
+public sealed class UpdateRepairBillingRequest
+{
+    public bool IsChargeable { get; init; }
+
+    [Range(typeof(decimal), "0", "9999999999999999")]
+    public decimal LaborCost { get; init; }
+}
+
+public sealed record RepairBillingResponse(
+    int RepairRequestId,
+    bool IsChargeable,
+    decimal LaborCost);
+
 public sealed record RepairPartLineResponse(
     int Id,
     int PartId,
