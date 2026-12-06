@@ -148,7 +148,7 @@ public static partial class DatabaseSeeder
                 CustomerId = users[4].Id,
                 StartDate = new DateTime(2024, 01, 15, 00, 00, 00, DateTimeKind.Utc),
                 EndDate = new DateTime(2025, 01, 15, 00, 00, 00, DateTimeKind.Utc),
-                Status = WarrantyStatus.Active
+                Status = WarrantyStatus.Expired
             },
             new WarrantyCard
             {
@@ -156,7 +156,7 @@ public static partial class DatabaseSeeder
                 CustomerId = users[4].Id,
                 StartDate = new DateTime(2024, 03, 01, 00, 00, 00, DateTimeKind.Utc),
                 EndDate = new DateTime(2025, 03, 01, 00, 00, 00, DateTimeKind.Utc),
-                Status = WarrantyStatus.Active
+                Status = WarrantyStatus.Expired
             },
             new WarrantyCard
             {
@@ -172,7 +172,7 @@ public static partial class DatabaseSeeder
                 CustomerId = users[4].Id,
                 StartDate = new DateTime(2024, 11, 20, 00, 00, 00, DateTimeKind.Utc),
                 EndDate = new DateTime(2025, 11, 20, 00, 00, 00, DateTimeKind.Utc),
-                Status = WarrantyStatus.Active
+                Status = WarrantyStatus.Expired
             },
             new WarrantyCard
             {

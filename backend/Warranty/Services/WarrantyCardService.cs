@@ -19,6 +19,12 @@ public sealed class WarrantyCardService(AppDbContext dbContext) : IWarrantyCardS
                 ServiceErrorCode.Invalid, "Start date is required.");
         }
 
+        var today = DateTime.UtcNow.Date;
+        var normalizedStartDate = request.StartDate.Date;
+        if (normalizedStartDate > today)
+            return ServiceResult<WarrantyCardResponse>.Failure(ServiceErrorCode.Invalid,
+                "Warranty start date cannot be in the future.");
+
         var product = await dbContext.Products.SingleOrDefaultAsync(
             candidate => candidate.Id == request.ProductId,
             cancellationToken);
@@ -56,16 +62,18 @@ public sealed class WarrantyCardService(AppDbContext dbContext) : IWarrantyCardS
                 "An active Customer account is required.");
         }
 
-        var startDate = DateTime.SpecifyKind(
-            request.StartDate.Date,
-            DateTimeKind.Utc);
+        var startDate = DateTime.SpecifyKind(normalizedStartDate, DateTimeKind.Utc);
+        var endDate = startDate.AddMonths(product.WarrantyMonths);
+        if (endDate.Date < today)
+            return ServiceResult<WarrantyCardResponse>.Failure(ServiceErrorCode.Invalid,
+                "Cannot create a warranty card whose warranty period has already expired.");
 
         var card = new WarrantyCard
         {
             ProductId = product.Id,
             CustomerId = customer.Id,
             StartDate = startDate,
-            EndDate = startDate.AddMonths(product.WarrantyMonths),
+            EndDate = endDate,
             Status = WarrantyStatus.Active,
             Product = product,
             Customer = customer
@@ -140,12 +148,13 @@ public sealed class WarrantyCardService(AppDbContext dbContext) : IWarrantyCardS
 
         if (request.StartDate is not null)
         {
-            card.StartDate = DateTime.SpecifyKind(
-                request.StartDate.Value.Date,
-                DateTimeKind.Utc);
+            var newStartDate = request.StartDate.Value.Date;
+            if (newStartDate > DateTime.UtcNow.Date)
+                return ServiceResult<WarrantyCardResponse>.Failure(ServiceErrorCode.Invalid,
+                    "Warranty start date cannot be in the future.");
 
-            card.EndDate = card.StartDate.AddMonths(
-                card.Product.WarrantyMonths);
+            card.StartDate = DateTime.SpecifyKind(newStartDate, DateTimeKind.Utc);
+            card.EndDate = card.StartDate.AddMonths(card.Product.WarrantyMonths);
         }
 
         if (request.EndDate is not null)

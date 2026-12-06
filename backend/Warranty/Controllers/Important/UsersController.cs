@@ -70,7 +70,6 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
         }
 
         var user = await dbContext.Users.SingleAsync(candidate => candidate.Id == userId, cancellationToken);
-
         if (user.Role == UserRole.Technician &&
             await dbContext.RepairRequests.AnyAsync(
                 repair => repair.TechnicianId == userId &&
@@ -332,6 +331,11 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
             return NotFound();
         }
 
+        if (User.TryGetUserId(out var actorId) && actorId == id)
+        {
+            return Conflict(new ProblemDetails { Title = "You cannot deactivate your own account." });
+        }
+
         if (user.Role == UserRole.Technician &&
             await dbContext.RepairRequests.AnyAsync(
                 repair => repair.TechnicianId == id &&
@@ -342,11 +346,6 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
             {
                 Title = "This technician still has InProgress repair requests. Reassign those requests before deactivating the account."
             });
-        }
-
-        if (User.TryGetUserId(out var actorId) && actorId == id)
-        {
-            return Conflict(new ProblemDetails { Title = "You cannot deactivate your own account." });
         }
 
         if (user.Role == UserRole.Admin &&
