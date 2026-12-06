@@ -529,6 +529,7 @@ public sealed class RepairRequestsController(
         return query.Include(request => request.WarrantyCard)
             .ThenInclude(card => card.Customer)
             .Include(request => request.Technician)
+            .Include(request => request.ServiceCenter)
             .Include(request => request.StatusHistory.OrderBy(history => history.ChangedAt));
     }
 
