@@ -7,6 +7,7 @@ import { Pagination, parsePaged } from '../components/Pagination';
 import { useAuthStore } from '../store/authStore';
 import type { Feedback } from '../types';
 import { TableColumnSettings } from '../components/TableColumnSettings';
+import { SortHeader } from '../components/SortHeader';
 
 function mapItem(d: any): Feedback {
   return {
@@ -37,6 +38,18 @@ export default function FeedbacksPage() {
   const [pageSize, setPageSize] = useState(10);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
+  const [sortBy, setSortBy] = useState('createdAt');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+
+  const toggleSort = (column: string) => {
+    setSortDir((direction) =>
+      sortBy === column
+        ? direction === 'asc' ? 'desc' : 'asc'
+        : 'asc'
+    );
+    setSortBy(column);
+    setPage(1);
+  };
 
   const load = async (p = page, size = pageSize) => {
     if (!canReview) return;
@@ -46,6 +59,8 @@ export default function FeedbacksPage() {
         params: {
           pageNumber: p,
           pageSize: size,
+          sortBy,
+          sortDir,
         },
       });
 
@@ -65,7 +80,7 @@ export default function FeedbacksPage() {
   useEffect(() => {
     load(page, pageSize);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canReview, page, pageSize]);
+  }, [canReview, page, pageSize, sortBy, sortDir]);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -161,11 +176,11 @@ export default function FeedbacksPage() {
           <table className="w-full text-sm" data-column-table="feedbacks">
             <thead>
               <tr className="text-left text-slate-500 border-b">
-                <th className="px-4 py-3">Phiếu</th>
-                <th className="px-4 py-3">Khách</th>
-                <th className="px-4 py-3">Sao</th>
-                <th className="px-4 py-3">Nhận xét</th>
-                <th className="px-4 py-3">Ngày</th>
+                <SortHeader label="Phiếu" column="repairRequestId" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+                <SortHeader label="Khách" column="customerName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+                <SortHeader label="Sao" column="rating" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+                <SortHeader label="Nhận xét" column="comment" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+                <SortHeader label="Ngày" column="createdAt" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               </tr>
             </thead>
 

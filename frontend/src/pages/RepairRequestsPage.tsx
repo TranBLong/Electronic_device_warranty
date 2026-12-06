@@ -48,6 +48,7 @@ export default function RepairRequestsPage() {
   const canAssign = hasRole('Admin', 'Manager', 'Receptionist');
   const canEdit = hasRole('Admin', 'Manager', 'Receptionist');
   const canStatus = hasRole('Technician', 'Admin', 'Manager');
+  const isCustomer = hasRole('Customer');
   const [items, setItems] = useState<RepairRequest[]>([]);
   const [cards, setCards] = useState<WarrantyCard[]>([]);
   const [technicians, setTechnicians] = useState<User[]>([]);
@@ -575,8 +576,10 @@ export default function RepairRequestsPage() {
         <TableColumnSettings
           tableId="repair-requests"
           columns={[
-            { key: 'id', label: 'Mã yêu cầu', width: 100 },
-            { key: 'customer', label: 'Khách hàng', width: 190 },
+            { key: 'id', label: 'ID', width: 80 },
+            isCustomer
+              ? { key: 'product', label: 'Sản phẩm', width: 280 }
+              : { key: 'customer', label: 'Khách hàng', width: 190 },
             { key: 'status', label: 'Trạng thái', width: 160 },
             { key: 'technician', label: 'Kỹ thuật viên', width: 190 },
             { key: 'actions', label: 'Thao tác', width: 420, hideable: false },
@@ -586,18 +589,42 @@ export default function RepairRequestsPage() {
           <thead>
             <tr>
               <SortHeader label="ID" column="id" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              <SortHeader label="Khách hàng" column="customer" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              {isCustomer ? (
+                <th className="px-4 py-3 text-xs font-semibold uppercase">
+                  Sản phẩm
+                </th>
+              ) : (
+                <SortHeader label="Khách hàng" column="customer" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              )}
               <SortHeader label="Trạng thái" column="status" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Kỹ thuật viên" column="technician" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              <th className="px-4 py-3 text-right text-xs font-semibold uppercase">Thao tác</th>
+              <th className="px-4 py-3 text-right text-xs font-semibold uppercase">
+                Thao tác
+              </th>
             </tr>
           </thead>
           <tbody>
             {items.map((r) => (
               <tr key={r.id}>
-                <td className="font-medium">#{r.id}</td>
-                <td>{r.customerName || `#${r.customerId}`}</td>
-                <td><span className={statusColor[r.status] || 'badge-neutral'}>{r.status}</span></td>
+                <td className="font-medium whitespace-nowrap">
+                  #{r.id}
+                </td>
+                {isCustomer ? (
+                  <td className="font-medium text-slate-700">
+                    {cards.find(
+                      (card) => Number(card.id) === Number(r.warrantyCardId)
+                    )?.productName || `Phiếu bảo hành #${r.warrantyCardId}`}
+                  </td>
+                ) : (
+                  <td>
+                    {r.customerName || `#${r.customerId}`}
+                  </td>
+                )}
+                <td>
+                  <span className={statusColor[r.status] || 'badge-neutral'}>
+                    {r.status}
+                  </span>
+                </td>
                 <td>{r.technicianName || <span className="text-slate-400">Chưa gán</span>}</td>
                 <td className="whitespace-nowrap text-right align-middle">
                   <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">

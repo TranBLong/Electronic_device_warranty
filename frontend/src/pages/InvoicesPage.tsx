@@ -7,6 +7,7 @@ import { Pagination, parsePaged } from '../components/Pagination';
 import { useAuthStore } from '../store/authStore';
 import type { Invoice, Payment, PaymentMethod } from '../types';
 import { TableColumnSettings } from '../components/TableColumnSettings';
+import { SortHeader } from '../components/SortHeader';
 
 function mapInvoice(d: any): Invoice {
   return {
@@ -62,6 +63,18 @@ export default function InvoicesPage() {
   const [pageSize, setPageSize] = useState(10);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
+  const [sortBy, setSortBy] = useState('issuedAt');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+
+  const toggleSort = (column: string) => {
+    setSortDir((direction) =>
+      sortBy === column
+        ? direction === 'asc' ? 'desc' : 'asc'
+        : 'asc'
+    );
+    setSortBy(column);
+    setPage(1);
+  };
 
   const [createOpen, setCreateOpen] = useState(false);
   const [repairRequestId, setRepairRequestId] = useState('');
@@ -77,7 +90,9 @@ export default function InvoicesPage() {
   const load = async (p = page, size = pageSize) => {
     try {
       if (isCustomer) {
-        const { data } = await api.get('/api/invoices/my');
+        const { data } = await api.get('/api/invoices/my', {
+          params: { sortBy, sortDir },
+        });
         const list = (Array.isArray(data) ? data : []).map(mapInvoice);
         setItems(list);
         setTotalCount(list.length);
@@ -90,7 +105,8 @@ export default function InvoicesPage() {
             status: status || undefined,
             pageNumber: p,
             pageSize: size,
-            sortDir: 'desc',
+            sortBy,
+            sortDir,
           },
         });
         const parsed = parsePaged(data, mapInvoice);
@@ -108,7 +124,7 @@ export default function InvoicesPage() {
 
   useEffect(() => {
     load(page, pageSize);
-  }, [page, pageSize, appliedKeyword, status, isCustomer]);
+  }, [page, pageSize, appliedKeyword, status, isCustomer, sortBy, sortDir]);
 
   const openPay = async (invoice: Invoice) => {
     setPayInvoice(invoice);
@@ -208,8 +224,8 @@ export default function InvoicesPage() {
         <TableColumnSettings
           tableId="invoices"
           columns={[
+            { key: 'repairRequest', label: 'Phiếu', width: 120 },
             { key: 'invoiceNumber', label: 'Số hóa đơn', width: 190 },
-            { key: 'repairRequest', label: 'Phiếu sửa chữa', width: 140 },
             ...(!isCustomer ? [{ key: 'customer', label: 'Khách hàng', width: 200 }] : []),
             { key: 'total', label: 'Tổng tiền', width: 160 },
             { key: 'status', label: 'Trạng thái', width: 150 },
@@ -220,21 +236,24 @@ export default function InvoicesPage() {
         <table className="w-full text-sm" data-column-table="invoices">
           <thead>
             <tr className="text-left text-slate-500 border-b">
-              <th className="px-4 py-3">Số HĐ</th>
-              <th className="px-4 py-3">Phiếu</th>
+              <SortHeader label="Phiếu" column="repairRequestId" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Số HĐ" column="invoiceNumber" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               {!isCustomer && (
-                <th className="px-4 py-3">Khách</th>
+                <SortHeader label="Khách hàng" column="customerName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               )}
-              <th className="px-4 py-3">Tổng</th>
-              <th className="px-4 py-3">Trạng thái</th>
-              <th className="px-4 py-3">Ngày lập</th>
+              <SortHeader label="Tổng" column="totalAmount" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Trạng thái" column="status" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Ngày lập" column="issuedAt" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               {canBill && <th className="px-4 py-3" />}
             </tr>
           </thead>
           <tbody>
             {items.length === 0 && (
               <tr>
-                <td colSpan={canBill ? 7 : 6} className="px-4 py-10 text-center text-slate-400">
+                <td
+                  colSpan={5 + (isCustomer ? 0 : 1) + (canBill ? 1 : 0)}
+                  className="px-4 py-10 text-center text-slate-400"
+                >
                   <Receipt className="mx-auto mb-2" size={20} />
                   Chưa có hóa đơn
                 </td>
@@ -242,8 +261,8 @@ export default function InvoicesPage() {
             )}
             {items.map((inv) => (
               <tr key={inv.id} className="border-b border-slate-100">
-                <td className="px-4 py-3 font-medium">{inv.invoiceNumber}</td>
                 <td className="px-4 py-3">#{inv.repairRequestId}</td>
+                <td className="px-4 py-3 font-medium">{inv.invoiceNumber}</td>
                 {!isCustomer && (
                   <td className="px-4 py-3">{inv.customerName || '—'}</td>
                 )}

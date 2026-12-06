@@ -28,8 +28,27 @@ public sealed class FeedbacksController(AppDbContext db) : ControllerBase
 
         var totalCount = await feedbackQuery.CountAsync(ct);
 
-        var items = await feedbackQuery
-            .OrderByDescending(f => f.CreatedAt)
+        var sortedQuery = (query.SortBy?.ToLowerInvariant()) switch
+        {
+            "repairrequestid" => query.IsDescending
+                ? feedbackQuery.OrderByDescending(f => f.RepairRequestId)
+                : feedbackQuery.OrderBy(f => f.RepairRequestId),
+            "customername" => query.IsDescending
+                ? feedbackQuery.OrderByDescending(f => f.Customer.FullName)
+                : feedbackQuery.OrderBy(f => f.Customer.FullName),
+            "rating" => query.IsDescending
+                ? feedbackQuery.OrderByDescending(f => f.Rating)
+                : feedbackQuery.OrderBy(f => f.Rating),
+            "comment" => query.IsDescending
+                ? feedbackQuery.OrderByDescending(f => f.Comment)
+                : feedbackQuery.OrderBy(f => f.Comment),
+            _ => query.IsDescending
+                ? feedbackQuery.OrderByDescending(f => f.CreatedAt)
+                : feedbackQuery.OrderBy(f => f.CreatedAt)
+        };
+
+        var items = await sortedQuery
+            .ThenByDescending(f => f.Id)
             .Skip(query.Skip)
             .Take(query.Take)
             .Select(f => new FeedbackResponse(

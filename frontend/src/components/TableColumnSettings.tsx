@@ -18,7 +18,7 @@ type Props = {
   columns: TableColumn[];
 };
 
-const MIN_WIDTH = 80;
+const MIN_WIDTH = 10;
 const MAX_WIDTH = 500;
 
 function getDefaults(columns: TableColumn[]) {
