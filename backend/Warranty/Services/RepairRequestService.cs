@@ -38,6 +38,28 @@ public sealed class RepairRequestService(AppDbContext dbContext)
                 "Customer does not own this warranty card.");
         }
 
+        if (isCustomer && request.ServiceCenterId is null)
+        {
+            return Failure<RepairRequestResponse>(
+                ServiceErrorCode.Invalid,
+                "Please select a service center before submitting the repair request.");
+        }
+
+        ServiceCenter? serviceCenter = null;
+        if (request.ServiceCenterId is int serviceCenterId)
+        {
+            serviceCenter = await dbContext.ServiceCenters.SingleOrDefaultAsync(
+                center => center.Id == serviceCenterId && center.IsActive,
+                cancellationToken);
+
+            if (serviceCenter is null)
+            {
+                return Failure<RepairRequestResponse>(
+                    ServiceErrorCode.Invalid,
+                    "The selected service center does not exist or is inactive.");
+            }
+        }
+
         if (warrantyCard.Status != WarrantyStatus.Active ||
             warrantyCard.EndDate.Date < DateTime.UtcNow.Date)
         {
@@ -65,6 +87,8 @@ public sealed class RepairRequestService(AppDbContext dbContext)
         var repairRequest = new RepairRequest
         {
             WarrantyCardId = warrantyCard.Id,
+            ServiceCenterId = serviceCenter?.Id,
+            ServiceCenter = serviceCenter,
             ReceptionistId = isReceptionist ? actorId : null,
             Description = request.Description.Trim(),
             Status = RepairRequestStatus.Received
@@ -733,5 +757,7 @@ internal static class RepairRequestMapping
                 history.NewStatus,
                 history.ChangedBy,
                 history.ChangedAt))
-            .ToList());
+            .ToList(),
+        request.ServiceCenterId,
+        request.ServiceCenter == null ? null : request.ServiceCenter.Name);
 }

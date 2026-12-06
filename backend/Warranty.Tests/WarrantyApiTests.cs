@@ -160,6 +160,13 @@ public sealed class WarrantyApiTests
         await using var testDatabase = await TestDatabase.CreateAsync();
         var customer = NewUser("customer@example.com", UserRole.Customer);
         var product = NewProduct();
+        var center = new ServiceCenter
+        {
+            Name = "Trung tâm Đà Nẵng",
+            Address = "Đà Nẵng",
+            IsActive = true
+        };
+        testDatabase.Context.ServiceCenters.Add(center);
         var card = new WarrantyCard
         {
             Product = product,
@@ -242,6 +249,7 @@ public sealed class WarrantyApiTests
         var result = await controller.Create(new CreateRepairRequest
         {
             WarrantyCardId = card.Id,
+            ServiceCenterId = center.Id,
             Description = "Device will not turn on"
         }, CancellationToken.None);
 
@@ -250,6 +258,7 @@ public sealed class WarrantyApiTests
             .Include(request => request.StatusHistory)
             .SingleAsync();
         Assert.Null(savedRequest.ReceptionistId);
+        Assert.Equal(center.Id, savedRequest.ServiceCenterId);
         Assert.Equal(RepairRequestStatus.Received, savedRequest.Status);
         Assert.Single(savedRequest.StatusHistory);
         Assert.Null(savedRequest.StatusHistory.Single().OldStatus);
