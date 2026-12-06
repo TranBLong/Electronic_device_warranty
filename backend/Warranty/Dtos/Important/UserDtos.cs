@@ -17,10 +17,21 @@ public sealed class AdminCreateUserRequest
     [StringLength(30)]
     public string? Phone { get; init; }
 
+    [StringLength(300)]
+    public string? Address { get; init; }
+
+    public DateTime? DateOfBirth { get; init; }
+
+    [EnumDataType(typeof(Gender))]
+    public Gender? Gender { get; init; }
+
     [Required, EnumDataType(typeof(UserRole))]
     public UserRole? Role { get; init; }
 
     public bool IsActive { get; init; } = true;
+
+    [Range(1, int.MaxValue)]
+    public int? ServiceCenterId { get; init; }
 }
 
 public sealed class AdminUpdateUserRequest
@@ -34,10 +45,21 @@ public sealed class AdminUpdateUserRequest
     [StringLength(30)]
     public string? Phone { get; init; }
 
+    [StringLength(300)]
+    public string? Address { get; init; }
+
+    public DateTime? DateOfBirth { get; init; }
+
+    [EnumDataType(typeof(Gender))]
+    public Gender? Gender { get; init; }
+
     [Required, EnumDataType(typeof(UserRole))]
     public UserRole? Role { get; init; }
 
     public bool IsActive { get; init; } = true;
+
+    [Range(1, int.MaxValue)]
+    public int? ServiceCenterId { get; init; }
 
     [MinLength(8), StringLength(72)]
     public string? NewPassword { get; init; }
@@ -53,6 +75,14 @@ public sealed class UpdateMyProfileRequest
 
     [StringLength(30)]
     public string? Phone { get; init; }
+
+    [StringLength(300)]
+    public string? Address { get; init; }
+
+    public DateTime? DateOfBirth { get; init; }
+
+    [EnumDataType(typeof(Gender))]
+    public Gender? Gender { get; init; }
 }
 
 public sealed record UserResponse(
@@ -60,9 +90,15 @@ public sealed record UserResponse(
     string FullName,
     string Email,
     string? Phone,
+    string? Address,
+    DateTime? DateOfBirth,
+    Gender? Gender,
     UserRole Role,
     bool IsActive,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    string AvatarUrl,
+    int? ServiceCenterId = null,
+    string? ServiceCenterName = null);
 
 
 public sealed class ChangePasswordRequest
@@ -70,6 +106,6 @@ public sealed class ChangePasswordRequest
     [System.ComponentModel.DataAnnotations.Required]
     public string CurrentPassword { get; init; } = string.Empty;
 
-    [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.MinLength(6)]
+    [System.ComponentModel.DataAnnotations.Required, System.ComponentModel.DataAnnotations.MinLength(8), System.ComponentModel.DataAnnotations.StringLength(72)]
     public string NewPassword { get; init; } = string.Empty;
 }

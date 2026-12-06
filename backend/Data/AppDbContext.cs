@@ -1,4 +1,9 @@
+using System.Globalization;
+using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Warranty.Enums;
 using Warranty.Models;
 
@@ -6,9 +11,265 @@ namespace Warranty.Data;
 
 public class AppDbContext : DbContext
 {
-    public AppDbContext(DbContextOptions<AppDbContext> options) : base(options)
+    private readonly IHttpContextAccessor? _httpContextAccessor;
+    private readonly ILogger<AppDbContext> _logger;
+
+    public AppDbContext(
+        DbContextOptions<AppDbContext> options,
+        IHttpContextAccessor? httpContextAccessor = null,
+        ILogger<AppDbContext>? logger = null) : base(options)
     {
+        _httpContextAccessor = httpContextAccessor;
+        _logger = logger ?? Microsoft.Extensions.Logging.Abstractions
+            .NullLogger<AppDbContext>.Instance;
     }
+
+    public override int SaveChanges()
+    {
+        return SaveChanges(acceptAllChangesOnSuccess: true);
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        if (!acceptAllChangesOnSuccess)
+            return base.SaveChanges(false);
+
+        var pendingEntries = CaptureAuditEntries();
+
+        // Lưu dữ liệu nghiệp vụ trước.
+        var affectedRows = base.SaveChanges(true);
+
+        // AuditLog không được làm thất bại thao tác nghiệp vụ.
+        TryPersistAuditEntries(pendingEntries);
+
+        return affectedRows;
+    }
+
+    public override Task<int> SaveChangesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return SaveChangesAsync(
+            acceptAllChangesOnSuccess: true,
+            cancellationToken);
+    }
+
+    public override async Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default)
+    {
+        if (!acceptAllChangesOnSuccess)
+            return await base.SaveChangesAsync(false, cancellationToken);
+
+        var pendingEntries = CaptureAuditEntries();
+
+        // Lưu dữ liệu nghiệp vụ trước.
+        var affectedRows = await base.SaveChangesAsync(
+            true,
+            cancellationToken);
+
+        // AuditLog không được làm thất bại thao tác nghiệp vụ.
+        await TryPersistAuditEntriesAsync(
+            pendingEntries,
+            cancellationToken);
+
+        return affectedRows;
+    }
+
+    private List<PendingAuditEntry> CaptureAuditEntries()
+    {
+        ChangeTracker.DetectChanges();
+
+        var pendingEntries = new List<PendingAuditEntry>();
+
+        foreach (var entry in ChangeTracker.Entries())
+        {
+            if (entry.Entity is AuditLog ||
+                entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted))
+                continue;
+
+            var changedProperties = entry.Properties
+                .Where(property => !IsSensitiveProperty(property.Metadata.Name))
+                .Where(property => entry.State != EntityState.Modified || property.IsModified)
+                .ToList();
+
+            if (entry.State == EntityState.Modified && changedProperties.Count == 0)
+                continue;
+
+            var oldValues = entry.State is EntityState.Modified or EntityState.Deleted
+                ? changedProperties.ToDictionary(
+                    property => property.Metadata.Name,
+                    property => property.OriginalValue)
+                : null;
+
+            var newValues = entry.State is EntityState.Added or EntityState.Modified
+                ? changedProperties.ToDictionary(
+                    property => property.Metadata.Name,
+                    property => property.CurrentValue)
+                : null;
+
+            pendingEntries.Add(new PendingAuditEntry(
+                entry,
+                entry.State switch
+                {
+                    EntityState.Added => "CREATE",
+                    EntityState.Modified => "UPDATE",
+                    EntityState.Deleted => "DELETE",
+                    _ => "UNKNOWN"
+                },
+                oldValues is null ? null : JsonSerializer.Serialize(oldValues),
+                newValues is null ? null : JsonSerializer.Serialize(newValues),
+                GetEntityId(entry)));
+        }
+
+        return pendingEntries;
+    }
+
+    private void TryPersistAuditEntries(
+        IReadOnlyCollection<PendingAuditEntry> pendingEntries)
+    {
+        if (pendingEntries.Count == 0)
+            return;
+
+        try
+        {
+            var auditLogs = BuildAuditLogs(pendingEntries);
+
+            if (auditLogs.Count == 0)
+                return;
+
+            AuditLogs.AddRange(auditLogs);
+            base.SaveChanges(true);
+        }
+        catch (Exception exception)
+        {
+            DetachPendingAuditLogs();
+
+            _logger.LogError(
+                exception,
+                "Failed to persist audit logs. Business data was already saved.");
+        }
+    }
+
+    private async Task TryPersistAuditEntriesAsync(
+        IReadOnlyCollection<PendingAuditEntry> pendingEntries,
+        CancellationToken cancellationToken)
+    {
+        if (pendingEntries.Count == 0)
+            return;
+
+        try
+        {
+            var auditLogs = BuildAuditLogs(pendingEntries);
+
+            if (auditLogs.Count == 0)
+                return;
+
+            AuditLogs.AddRange(auditLogs);
+
+            await base.SaveChangesAsync(
+                true,
+                cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            DetachPendingAuditLogs();
+
+            _logger.LogError(
+                exception,
+                "Failed to persist audit logs. Business data was already saved.");
+        }
+    }
+
+    private void DetachPendingAuditLogs()
+    {
+        foreach (var entry in ChangeTracker
+            .Entries<AuditLog>()
+            .Where(entry => entry.State == EntityState.Added)
+            .ToList())
+        {
+            entry.State = EntityState.Detached;
+        }
+    }
+
+    private List<AuditLog> BuildAuditLogs(IReadOnlyCollection<PendingAuditEntry> pendingEntries)
+    {
+        var httpContext = _httpContextAccessor?.HttpContext;
+        var principal = httpContext?.User;
+        var userIdValue = principal?.FindFirst("sub")?.Value
+            ?? principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+        int? userId = int.TryParse(userIdValue, out var parsedUserId)
+            ? parsedUserId
+            : null;
+
+        var userName =
+            principal?.FindFirst("name")?.Value
+            ?? principal?.Identity?.Name
+            ?? principal?.FindFirst("email")?.Value
+            ?? principal?.FindFirst(ClaimTypes.Email)?.Value
+            ?? (principal?.Identity?.IsAuthenticated == true
+                ? "Authenticated user"
+                : "System");
+
+        // Không cắt chuỗi. Nếu vượt giới hạn database,
+        // sử dụng giá trị dự phòng an toàn.
+        if (string.IsNullOrWhiteSpace(userName) ||
+            userName.Length > 150)
+        {
+            userName = "Authenticated user";
+        }
+
+        var userAgent = httpContext?.Request.Headers.UserAgent.ToString();
+
+        // Không cắt UserAgent; bỏ giá trị nếu vượt giới hạn.
+        if (userAgent?.Length > 500)
+        {
+            userAgent = null;
+        }
+
+        return pendingEntries.Select(pending => new AuditLog
+        {
+            UserId = userId,
+            UserName = userName,
+            Action = pending.Action,
+            EntityName = pending.Entry.Metadata.ClrType.Name,
+            EntityId = GetEntityId(pending.Entry) ?? pending.EntityId,
+            OldValues = pending.OldValues,
+            NewValues = pending.NewValues,
+            IpAddress = httpContext?.Connection.RemoteIpAddress?.ToString(),
+            UserAgent = userAgent,
+            CreatedAt = DateTime.UtcNow
+        }).ToList();
+    }
+
+    private static string? GetEntityId(EntityEntry entry)
+    {
+        var primaryKey = entry.Metadata.FindPrimaryKey();
+        if (primaryKey is null)
+            return null;
+
+        var values = primaryKey.Properties.Select(property =>
+        {
+            var value = entry.Property(property.Name).CurrentValue;
+            return Convert.ToString(value, CultureInfo.InvariantCulture) ?? string.Empty;
+        });
+
+        return string.Join(",", values);
+    }
+
+    private static bool IsSensitiveProperty(string propertyName)
+    {
+        return propertyName.Contains("password", StringComparison.OrdinalIgnoreCase)
+            || propertyName.Contains("token", StringComparison.OrdinalIgnoreCase)
+            || propertyName.Contains("secret", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private sealed record PendingAuditEntry(
+        EntityEntry Entry,
+        string Action,
+        string? OldValues,
+        string? NewValues,
+        string? EntityId);
 
     public DbSet<User> Users => Set<User>();
     public DbSet<Product> Products => Set<Product>();
@@ -25,6 +286,7 @@ public class AppDbContext : DbContext
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<RepairRequestAttachment> RepairRequestAttachments => Set<RepairRequestAttachment>();
     public DbSet<Feedback> Feedbacks => Set<Feedback>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -37,6 +299,8 @@ public class AppDbContext : DbContext
             entity.Property(user => user.Email).HasMaxLength(256).IsRequired();
             entity.Property(user => user.PasswordHash).HasMaxLength(100).IsRequired();
             entity.Property(user => user.Phone).HasMaxLength(30);
+            entity.Property(user => user.Address).HasMaxLength(300);
+            entity.Property(user => user.AvatarPath).HasMaxLength(500);
             entity.Property(user => user.Role).HasConversion<string>().HasMaxLength(30);
             entity.HasIndex(user => user.Email).IsUnique();
             entity.HasOne(user => user.ServiceCenter).WithMany(center => center.Staff)
@@ -51,7 +315,7 @@ public class AppDbContext : DbContext
             entity.Property(product => product.Model).HasMaxLength(100).IsRequired();
             entity.Property(product => product.SerialNumber).HasMaxLength(100).IsRequired();
             entity.HasIndex(product => product.SerialNumber).IsUnique();
-            entity.ToTable(table => table.HasCheckConstraint("CK_Products_WarrantyMonths", "[WarrantyMonths] > 0"));
+            entity.ToTable(table => table.HasCheckConstraint("CK_Products_WarrantyMonths", "([IsRepairOnly] = 0 AND [WarrantyMonths] > 0) OR ([IsRepairOnly] = 1 AND [WarrantyMonths] = 0)"));
             entity.HasOne(product => product.Category).WithMany(category => category.Products)
                 .HasForeignKey(product => product.CategoryId).OnDelete(DeleteBehavior.Restrict);
         });
@@ -198,6 +462,20 @@ public class AppDbContext : DbContext
                 .HasForeignKey(attachment => attachment.RepairRequestId).OnDelete(DeleteBehavior.Cascade);
             entity.HasOne(attachment => attachment.UploadedBy).WithMany()
                 .HasForeignKey(attachment => attachment.UploadedById).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AuditLog>(entity =>
+        {
+            entity.HasKey(log => log.Id);
+            entity.Property(log => log.UserName).HasMaxLength(150).IsRequired();
+            entity.Property(log => log.Action).HasMaxLength(50).IsRequired();
+            entity.Property(log => log.EntityName).HasMaxLength(150).IsRequired();
+            entity.Property(log => log.EntityId).HasMaxLength(100);
+            entity.Property(log => log.IpAddress).HasMaxLength(45);
+            entity.Property(log => log.UserAgent).HasMaxLength(500);
+            entity.HasIndex(log => log.CreatedAt);
+            entity.HasIndex(log => new { log.EntityName, log.EntityId });
+            entity.HasIndex(log => log.UserId);
         });
 
         modelBuilder.Entity<Feedback>(entity =>

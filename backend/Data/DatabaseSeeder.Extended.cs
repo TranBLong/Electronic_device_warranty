@@ -155,6 +155,15 @@ public static partial class DatabaseSeeder
 
         rrTouch.IsChargeable = true;   // hư hỏng do rơi
         rrTouch.LaborCost = 300_000m;
+        // Có hóa đơn và khoản đặt cọc nên phiếu phải ở trạng thái đã hoàn tất sửa chữa.
+        rrTouch.Status = RepairRequestStatus.Completed;
+        rrTouch.UpdatedAt = Utc(2025, 02, 02, 11, 15);
+        var rrTouchInProgressHistory = await dbContext.RepairRequestStatusHistories
+            .SingleOrDefaultAsync(history =>
+                history.RepairRequestId == rrTouch.Id &&
+                history.NewStatus == RepairRequestStatus.InProgress);
+        if (rrTouchInProgressHistory is not null)
+            rrTouchInProgressHistory.ChangedAt = Utc(2025, 02, 02, 10, 30);
         rrPort.IsChargeable = true;    // hết hạn bảo hành
         rrPort.LaborCost = 150_000m;
         rrFlicker.IsChargeable = true; // hỏng do sốc điện
@@ -230,6 +239,14 @@ public static partial class DatabaseSeeder
         };
 
         dbContext.RepairRequestStatusHistories.AddRange(extraHistories);
+        dbContext.RepairRequestStatusHistories.Add(new RepairRequestStatusHistory
+        {
+            RepairRequestId = rrTouch.Id,
+            OldStatus = RepairRequestStatus.InProgress,
+            NewStatus = RepairRequestStatus.Completed,
+            ChangedBy = technician.Id,
+            ChangedAt = Utc(2025, 02, 02, 11, 15)
+        });
 
         // ---------- RepairRequestParts (giá chốt tại thời điểm sửa) ----------
         var repairParts = new[]
@@ -249,24 +266,13 @@ public static partial class DatabaseSeeder
         {
             new Invoice
             {
-                RepairRequestId = rrBattery.Id,
-                InvoiceNumber = "INV-2025-0001",
-                PartsTotal = 1_850_000m,
-                LaborTotal = 0m,
-                TotalAmount = 0m, // trong bảo hành, miễn phí
-                Status = InvoiceStatus.Paid,
-                IssuedAt = Utc(2025, 01, 20, 08, 50),
-                PaidAt = Utc(2025, 01, 20, 08, 50)
-            },
-            new Invoice
-            {
                 RepairRequestId = rrTouch.Id,
                 InvoiceNumber = "INV-2025-0002",
                 PartsTotal = 6_620_000m,
                 LaborTotal = 300_000m,
                 TotalAmount = 6_920_000m,
-                Status = InvoiceStatus.Unpaid, // mới đặt cọc 4.000.000
-                IssuedAt = Utc(2025, 02, 02, 11, 00),
+                Status = InvoiceStatus.PartiallyPaid,
+                IssuedAt = Utc(2025, 02, 02, 11, 20),
                 PaidAt = null
             },
             new Invoice
@@ -290,17 +296,6 @@ public static partial class DatabaseSeeder
                 Status = InvoiceStatus.Paid,
                 IssuedAt = Utc(2025, 04, 18, 16, 45),
                 PaidAt = Utc(2025, 04, 18, 17, 00)
-            },
-            new Invoice
-            {
-                RepairRequestId = rrJam.Id,
-                InvoiceNumber = "INV-2023-0001",
-                PartsTotal = 0m,
-                LaborTotal = 0m,
-                TotalAmount = 0m,
-                Status = InvoiceStatus.Cancelled, // phiếu sửa đã hủy
-                IssuedAt = Utc(2023, 04, 28, 13, 50),
-                PaidAt = null
             }
         };
 
@@ -310,11 +305,11 @@ public static partial class DatabaseSeeder
         // ---------- Payments ----------
         var payments = new[]
         {
-            new Payment { InvoiceId = invoices[1].Id, ReceivedById = receptionist.Id, Amount = 2_000_000m, Method = PaymentMethod.BankTransfer, Note = "Deposit at drop-off.", PaidAt = Utc(2025, 02, 02, 11, 30) },
-            new Payment { InvoiceId = invoices[1].Id, ReceivedById = receptionist.Id, Amount = 2_000_000m, Method = PaymentMethod.Card, Note = "Second deposit after parts ordered.", PaidAt = Utc(2025, 02, 05, 09, 30) },
-            new Payment { InvoiceId = invoices[2].Id, ReceivedById = receptionist.Id, Amount = 300_000m, Method = PaymentMethod.Cash, Note = "Deposit at drop-off.", PaidAt = Utc(2024, 07, 05, 15, 10) },
-            new Payment { InvoiceId = invoices[2].Id, ReceivedById = receptionist.Id, Amount = 300_000m, Method = PaymentMethod.BankTransfer, Note = "Remaining balance on completion.", PaidAt = Utc(2024, 07, 11, 16, 30) },
-            new Payment { InvoiceId = invoices[3].Id, ReceivedById = receptionist.Id, Amount = 1_180_000m, Method = PaymentMethod.BankTransfer, Note = "Full payment on pickup.", PaidAt = Utc(2025, 04, 18, 17, 00) }
+            new Payment { InvoiceId = invoices[0].Id, ReceivedById = receptionist.Id, Amount = 2_000_000m, Method = PaymentMethod.BankTransfer, Note = "Deposit at drop-off.", PaidAt = Utc(2025, 02, 02, 11, 30) },
+            new Payment { InvoiceId = invoices[0].Id, ReceivedById = receptionist.Id, Amount = 2_000_000m, Method = PaymentMethod.Card, Note = "Second deposit after parts ordered.", PaidAt = Utc(2025, 02, 05, 09, 30) },
+            new Payment { InvoiceId = invoices[1].Id, ReceivedById = receptionist.Id, Amount = 300_000m, Method = PaymentMethod.Cash, Note = "Deposit at drop-off.", PaidAt = Utc(2024, 07, 05, 15, 10) },
+            new Payment { InvoiceId = invoices[1].Id, ReceivedById = receptionist.Id, Amount = 300_000m, Method = PaymentMethod.BankTransfer, Note = "Remaining balance on completion.", PaidAt = Utc(2024, 07, 11, 16, 30) },
+            new Payment { InvoiceId = invoices[2].Id, ReceivedById = receptionist.Id, Amount = 1_180_000m, Method = PaymentMethod.BankTransfer, Note = "Full payment on pickup.", PaidAt = Utc(2025, 04, 18, 17, 00) }
         };
 
         dbContext.Payments.AddRange(payments);
@@ -376,17 +371,7 @@ public static partial class DatabaseSeeder
 
         dbContext.Notifications.AddRange(notifications);
 
-        // ---------- Attachments ----------
-        var attachments = new[]
-        {
-            new RepairRequestAttachment { RepairRequestId = rrBattery.Id, UploadedById = receptionist.Id, FileName = "battery-health-report.png", FilePath = $"uploads/repair-requests/{rrBattery.Id}/battery-health-report.png", ContentType = "image/png", FileSize = 245_760, UploadedAt = Utc(2025, 01, 20, 08, 42) },
-            new RepairRequestAttachment { RepairRequestId = rrTouch.Id, UploadedById = receptionist.Id, FileName = "cracked-screen-front.jpg", FilePath = $"uploads/repair-requests/{rrTouch.Id}/cracked-screen-front.jpg", ContentType = "image/jpeg", FileSize = 1_482_310, UploadedAt = Utc(2025, 02, 02, 10, 05) },
-            new RepairRequestAttachment { RepairRequestId = rrTouch.Id, UploadedById = technician.Id, FileName = "diagnostic-report.pdf", FilePath = $"uploads/repair-requests/{rrTouch.Id}/diagnostic-report.pdf", ContentType = "application/pdf", FileSize = 312_448, UploadedAt = Utc(2025, 02, 05, 09, 10) },
-            new RepairRequestAttachment { RepairRequestId = rrPort.Id, UploadedById = customer.Id, FileName = "charging-port-closeup.jpg", FilePath = $"uploads/repair-requests/{rrPort.Id}/charging-port-closeup.jpg", ContentType = "image/jpeg", FileSize = 986_112, UploadedAt = Utc(2024, 07, 05, 14, 15) },
-            new RepairRequestAttachment { RepairRequestId = rrFlicker.Id, UploadedById = customer.Id, FileName = "monitor-flicker.mp4", FilePath = $"uploads/repair-requests/{rrFlicker.Id}/monitor-flicker.mp4", ContentType = "video/mp4", FileSize = 12_582_912, UploadedAt = Utc(2025, 04, 12, 11, 50) }
-        };
-
-        dbContext.RepairRequestAttachments.AddRange(attachments);
+        // No attachment metadata is seeded without a physical file.
 
         // ---------- Feedbacks (chỉ cho phiếu đã Completed/Returned, mỗi phiếu 1 đánh giá) ----------
         var feedbacks = new[]

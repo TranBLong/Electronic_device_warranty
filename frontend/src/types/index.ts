@@ -1,4 +1,5 @@
 export type UserRole = 'Admin' | 'Manager' | 'Receptionist' | 'Technician' | 'Customer';
+export type Gender = 'Male' | 'Female' | 'Other';
 export type WarrantyStatus = 'Active' | 'Expired' | 'Voided';
 export type RepairRequestStatus = 'Received' | 'InProgress' | 'Completed' | 'Returned' | 'Cancelled';
 
@@ -7,9 +8,15 @@ export interface User {
   fullName: string;
   email: string;
   phone?: string | null;
+  address?: string | null;
+  dateOfBirth?: string | null;
+  gender?: Gender | null;
   role: UserRole;
   isActive: boolean;
   createdAt: string;
+  avatarUrl?: string;
+  serviceCenterId?: number | null;
+  serviceCenterName?: string | null;
 }
 
 export interface AuthResponse {
@@ -76,6 +83,24 @@ export interface RepairRequest {
   createdAt: string;
   updatedAt: string;
   statusHistory: RepairStatusHistory[];
+  productName?: string | null;
+  serviceCenterId?: number | null;
+  serviceCenterName?: string | null;
+  isRepairOnly?: boolean;
+  isChargeable?: boolean;
+  laborCost?: number;
+  hasFeedback?: boolean;
+  hasInvoice?: boolean;
+}
+
+export interface RepairRequestAttachment {
+  id: number;
+  fileName: string;
+  contentType: string;
+  fileSize: number;
+  uploadedAt: string;
+  uploadedById: number;
+  isAvailable?: boolean;
 }
 
 export interface DashboardSummary {
@@ -113,4 +138,66 @@ export interface ServiceCenter {
   phone?: string | null;
   isActive: boolean;
   createdAt: string;
+}
+
+export type InvoiceStatus = 'Unpaid' | 'PartiallyPaid' | 'Paid' | 'Cancelled';
+export type PaymentMethod = 'Cash' | 'BankTransfer' | 'Card';
+
+export interface Invoice {
+  id: number;
+  invoiceNumber: string;
+  repairRequestId: number;
+  partsTotal: number;
+  laborTotal: number;
+  totalAmount: number;
+  paidAmount: number;
+  remainingAmount: number;
+  status: InvoiceStatus;
+  issuedAt: string;
+  paidAt?: string | null;
+  customerName?: string | null;
+}
+
+export interface Payment {
+  id: number;
+  invoiceId: number;
+  amount: number;
+  method: PaymentMethod | string;
+  note?: string | null;
+  paidAt: string;
+  receivedByName: string;
+}
+
+export interface AppNotification {
+  id: number;
+  title: string;
+  message: string;
+  type: string;
+  isRead: boolean;
+  createdAt: string;
+  repairRequestId?: number | null;
+}
+
+export interface Feedback {
+  id: number;
+  repairRequestId: number;
+  customerId: number;
+  customerName: string;
+  rating: number;
+  technicianId?: number | null;
+  technicianName?: string | null;
+  comment?: string | null;
+  createdAt: string;
+}
+
+export interface TechnicianPerformance {
+  id: number;
+  fullName: string;
+  serviceCenterId: number | null;
+  serviceCenterName: string | null;
+  averageRating: number | null;
+  ratingCount: number;
+  openJobs: number;
+  completedJobs: number;
+  score: number;
 }

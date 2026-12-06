@@ -16,12 +16,14 @@ namespace Warranty.Controllers;
 [Route("api/products")]
 public sealed class ProductsController(AppDbContext dbContext) : ControllerBase
 {
+    /// <summary>Lists products with filtering, sorting, and pagination.</summary>
     [HttpGet]
     public async Task<ActionResult<PagedResult<ProductResponse>>> GetAll(
         [FromQuery] QueryParameters query,
+        [FromQuery] int? categoryId,
         CancellationToken cancellationToken)
     {
-        var q = dbContext.Products.AsNoTracking().Include(product => product.Category).AsQueryable();
+        var q = dbContext.Products.AsNoTracking().Include(product => product.Category).Where(p => !p.IsRepairOnly).AsQueryable();
         if (query.NormalizedKeyword is { } term)
         {
             q = q.Where(p =>
@@ -30,6 +32,8 @@ public sealed class ProductsController(AppDbContext dbContext) : ControllerBase
                 p.Model.ToLower().Contains(term) ||
                 p.SerialNumber.ToLower().Contains(term));
         }
+        if (categoryId is int selectedCategoryId)
+            q = q.Where(p => p.CategoryId == selectedCategoryId);
         var sortKey = (query.SortBy ?? "name").ToLowerInvariant();
         var desc = query.IsDescending;
         q = sortKey switch
@@ -46,15 +50,17 @@ public sealed class ProductsController(AppDbContext dbContext) : ControllerBase
         return Ok(PagedResult<ProductResponse>.Create(list.Select(ToResponse).ToList(), query.PageNumber, query.Take, total));
     }
 
+    /// <summary>Gets a product by ID.</summary>
     [HttpGet("{id:int}")]
     public async Task<ActionResult<ProductResponse>> GetById(int id, CancellationToken cancellationToken)
     {
         var product = await dbContext.Products.AsNoTracking()
             .Include(candidate => candidate.Category)
-            .SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
+            .SingleOrDefaultAsync(candidate => candidate.Id == id && !candidate.IsRepairOnly, cancellationToken);
         return product is null ? NotFound() : Ok(ToResponse(product));
     }
 
+    /// <summary>Creates a product.</summary>
     [Authorize(Policy = Policies.CanManageCatalog)]
     [HttpPost]
     public async Task<ActionResult<ProductResponse>> Create(ProductRequest request, CancellationToken cancellationToken)
@@ -94,11 +100,12 @@ public sealed class ProductsController(AppDbContext dbContext) : ControllerBase
         return CreatedAtAction(nameof(GetById), new { id = product.Id }, ToResponse(product));
     }
 
+    /// <summary>Updates a product.</summary>
     [Authorize(Policy = Policies.CanManageCatalog)]
     [HttpPut("{id:int}")]
     public async Task<ActionResult<ProductResponse>> Update(int id, ProductRequest request, CancellationToken cancellationToken)
     {
-        var product = await dbContext.Products.SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
+        var product = await dbContext.Products.SingleOrDefaultAsync(candidate => candidate.Id == id && !candidate.IsRepairOnly, cancellationToken);
         if (product is null) return NotFound();
 
         var serialNumber = NormalizeSerialNumber(request.SerialNumber);
@@ -133,11 +140,12 @@ public sealed class ProductsController(AppDbContext dbContext) : ControllerBase
         return Ok(ToResponse(product));
     }
 
+    /// <summary>Deletes an unreferenced product.</summary>
     [Authorize(Policy = Policies.CanManageCatalog)]
     [HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)
     {
-        var product = await dbContext.Products.SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
+        var product = await dbContext.Products.SingleOrDefaultAsync(candidate => candidate.Id == id && !candidate.IsRepairOnly, cancellationToken);
         if (product is null) return NotFound();
 
         if (await dbContext.WarrantyCards.AnyAsync(card => card.ProductId == id, cancellationToken))

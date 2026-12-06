@@ -1,11 +1,14 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { api, getErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/authStore';
-import type { User, UserRole } from '../types';
-import { Plus, Pencil, Trash2, Search, Users } from 'lucide-react';
+import type { User, UserRole, ServiceCenter, TechnicianPerformance } from '../types';
+import { Plus, Pencil, Trash2, Search, Users, Eye } from 'lucide-react';
 import { format } from 'date-fns';
-import { Button, Alert, Modal } from '../components/ui';
+import { Button, Alert, Modal, Select, DetailGrid, DetailItem } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
+import UserAvatar from '../components/UserAvatar';
+import { getCenters } from '../api/lists';
+import { SortHeader } from '../components/SortHeader';
 
 function mapUser(d: any): User {
   return {
@@ -13,9 +16,15 @@ function mapUser(d: any): User {
     fullName: d.fullName ?? d.FullName,
     email: d.email ?? d.Email,
     phone: d.phone ?? d.Phone,
+    address: d.address ?? d.Address ?? null,
+    dateOfBirth: d.dateOfBirth ?? d.DateOfBirth ?? null,
+    gender: d.gender ?? d.Gender ?? null,
     role: d.role ?? d.Role,
     isActive: d.isActive ?? d.IsActive,
     createdAt: d.createdAt ?? d.CreatedAt,
+    avatarUrl: d.avatarUrl ?? d.AvatarUrl,
+    serviceCenterId: d.serviceCenterId ?? d.ServiceCenterId,
+    serviceCenterName: d.serviceCenterName ?? d.ServiceCenterName,
   };
 }
 
@@ -34,8 +43,12 @@ const emptyForm = {
   email: '',
   password: '',
   phone: '',
+  address: '',
+  dateOfBirth: '',
+  gender: '',
   role: 'Customer' as UserRole,
   isActive: true,
+  serviceCenterId: 0,
 };
 
 export default function UsersPage() {
@@ -47,11 +60,23 @@ export default function UsersPage() {
   const [error, setError] = useState('');
   const [keyword, setKeyword] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
+  const [centerFilter, setCenterFilter] = useState('');
+  const [centers, setCenters] = useState<ServiceCenter[]>([]);
+  const [performance, setPerformance] = useState<TechnicianPerformance[]>([]);
+  useEffect(() => {
+    if (!canManage) return;
+    Promise.all([getCenters(), api.get<TechnicianPerformance[]>('/api/users/technicians/performance')])
+      .then(([c, p]) => { setCenters(c); setPerformance(p.data); })
+      .catch(e => setError(getErrorMessage(e)));
+  }, [canManage]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [detail, setDetail] = useState<User | null>(null);
+  const [sortBy, setSortBy] = useState('fullname');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc');
 
   const [modal, setModal] = useState(false);
   const [editing, setEditing] = useState<User | null>(null);
@@ -69,8 +94,9 @@ export default function UsersPage() {
             pageSize: size,
             keyword: keyword.trim() || undefined,
             role: roleFilter || undefined,
-            sortBy: 'fullname',
-            isDescending: false,
+            serviceCenterId: centerFilter === '' ? undefined : Number(centerFilter),
+            sortBy,
+            sortDir,
           },
         });
         const parsed = parsePaged(data, mapUser);
@@ -86,22 +112,28 @@ export default function UsersPage() {
         setLoading(false);
       }
     },
-    [canManage, keyword, roleFilter, page, pageSize]
+    [canManage, keyword, roleFilter, centerFilter, page, pageSize, sortBy, sortDir]
   );
 
   useEffect(() => {
     load(1, pageSize);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roleFilter]);
+  }, [roleFilter, centerFilter]);
 
   useEffect(() => {
     load(page, pageSize);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pageSize]);
+  }, [page, pageSize, sortBy, sortDir, roleFilter, centerFilter]);
 
   const searchNow = () => {
     setPage(1);
     load(1, pageSize);
+  };
+
+  const toggleSort = (column: string) => {
+    setSortDir((direction) => sortBy === column ? (direction === 'asc' ? 'desc' : 'asc') : 'asc');
+    setSortBy(column);
+    setPage(1);
   };
 
   const openCreate = () => {
@@ -119,8 +151,12 @@ export default function UsersPage() {
       email: u.email,
       password: '',
       phone: u.phone || '',
+      address: u.address || '',
+      dateOfBirth: u.dateOfBirth ? String(u.dateOfBirth).slice(0, 10) : '',
+      gender: u.gender || '',
       role: u.role,
       isActive: u.isActive,
+      serviceCenterId: u.serviceCenterId ?? 0,
     });
     setModal(true);
   };
@@ -136,8 +172,12 @@ export default function UsersPage() {
           fullName: form.fullName.trim(),
           email: form.email.trim(),
           phone: form.phone.trim() || null,
+          address: form.address.trim() || null,
+          dateOfBirth: form.dateOfBirth || null,
+          gender: form.gender || null,
           role: form.role,
           isActive: form.isActive,
+          serviceCenterId: form.role === 'Customer' ? null : form.serviceCenterId || null,
           newPassword: form.password.trim() || null,
         });
       } else {
@@ -151,12 +191,17 @@ export default function UsersPage() {
           email: form.email.trim(),
           password: form.password,
           phone: form.phone.trim() || null,
+          address: form.address.trim() || null,
+          dateOfBirth: form.dateOfBirth || null,
+          gender: form.gender || null,
           role: form.role,
           isActive: form.isActive,
+          serviceCenterId: form.role === 'Customer' ? null : form.serviceCenterId || null,
         });
       }
       setModal(false);
       await load(page, pageSize);
+      setPerformance((await api.get<TechnicianPerformance[]>('/api/users/technicians/performance')).data);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -174,6 +219,7 @@ export default function UsersPage() {
     try {
       await api.delete(`/api/users/${u.id}`);
       await load(page, pageSize);
+      setPerformance((await api.get<TechnicianPerformance[]>('/api/users/technicians/performance')).data);
     } catch (err) {
       setError(getErrorMessage(err));
     }
@@ -210,69 +256,81 @@ export default function UsersPage() {
 
       {error && <Alert type="error">{error}</Alert>}
 
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            className="input pl-9"
-            placeholder="Tìm tên, email, SĐT…"
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && searchNow()}
-          />
+      <div className="card p-4">
+        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+          <div className="relative flex-1 min-w-0">
+            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              className="input pl-9"
+              placeholder="Tìm tên, email, SĐT…"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && searchNow()}
+            />
+          </div>
+          <div className="w-full sm:w-44 shrink-0">
+            <Select
+              value={roleFilter}
+              onValueChange={(value) => {
+                setRoleFilter(value);
+                setPage(1);
+              }}
+              options={[
+                { value: '', label: 'Tất cả vai trò' },
+                ...roles.map((role) => ({ value: role, label: role })),
+              ]}
+            />
+          </div>
+          <div className="w-full sm:w-56 shrink-0">
+            <Select label="Cơ sở" value={centerFilter} onValueChange={value => { setCenterFilter(value); setPage(1); }}
+              options={[{value: '', label: 'Tất cả cơ sở'}, {value: '0', label: 'Chưa phân cơ sở'}, ...centers.map(c => ({value: c.id, label: c.name}))]} />
+          </div>
+          <div className="shrink-0">
+            <Button variant="secondary" className="w-full sm:w-auto" onClick={searchNow} disabled={loading}>
+              {loading ? 'Đang tải…' : 'Tìm kiếm'}
+            </Button>
+          </div>
         </div>
-        <select
-          className="input w-full sm:w-48"
-          value={roleFilter}
-          onChange={(e) => {
-            setRoleFilter(e.target.value);
-            setPage(1);
-          }}
-        >
-          <option value="">Tất cả vai trò</option>
-          {roles.map((r) => (
-            <option key={r} value={r}>
-              {r}
-            </option>
-          ))}
-        </select>
-        <Button variant="secondary" onClick={searchNow} disabled={loading}>
-          {loading ? 'Đang tải…' : 'Tìm kiếm'}
-        </Button>
       </div>
 
       <div className="card overflow-x-auto">
         <table className="data-table">
           <thead>
             <tr>
-              <th>Họ tên</th>
-              <th>Email</th>
+              <SortHeader label="Họ tên" column="fullname" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Email" column="email" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <th>SĐT</th>
-              <th>Vai trò</th>
+              <SortHeader label="Vai trò" column="role" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <th>Cơ sở</th>
+              <th>Đánh giá KT</th>
               <th>Trạng thái</th>
-              <th>Ngày tạo</th>
-              {isAdmin && <th className="text-right">Thao tác</th>}
+              <SortHeader label="Ngày tạo" column="createdAt" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <th className="text-right">Thao tác</th>
             </tr>
           </thead>
           <tbody>
             {items.map((u) => (
               <tr key={u.id}>
-                <td className="font-medium">{u.fullName}</td>
-                <td className="text-slate-600">{u.email}</td>
+                <td><div className="flex items-center gap-2 font-medium"><UserAvatar url={u.avatarUrl} name={u.fullName} />{u.fullName}</div></td>
+                <td>{u.email}</td>
                 <td>{u.phone || '—'}</td>
                 <td>
                   <span className={roleBadge[u.role] || 'badge-neutral'}>{u.role}</span>
                 </td>
+                <td>{u.serviceCenterName || (u.role === 'Customer' || u.role === 'Admin' ? '—' : 'Chưa phân cơ sở')}</td>
+                <td>{u.role === 'Technician' ? (() => { const p = performance.find(t => t.id === u.id); return p ? <div className="text-xs"><b>{p.averageRating == null ? 'Chưa có sao' : `${p.averageRating.toFixed(1)}/5 ★`}</b><br />{p.ratingCount} lượt · {p.openJobs} việc mở</div> : '—'; })() : '—'}</td>
                 <td>
                   <span className={u.isActive ? 'badge-success' : 'badge-neutral'}>
                     {u.isActive ? 'Active' : 'Inactive'}
                   </span>
                 </td>
-                <td className="text-xs text-slate-500">
-                  {u.createdAt ? format(new Date(u.createdAt), 'dd/MM/yyyy') : '—'}
-                </td>
-                {isAdmin && (
-                  <td className="text-right whitespace-nowrap space-x-1">
+                <td>{u.createdAt ? format(new Date(u.createdAt), 'dd/MM/yyyy') : '—'}</td>
+                <td className="text-right whitespace-nowrap space-x-1">
+                  <button type="button" className="btn-ghost btn-sm" title="Chi tiết" onClick={() => setDetail(u)}>
+                    <Eye size={14} />
+                  </button>
+                  {isAdmin && (
+                    <>
                     <button className="btn-ghost btn-sm" title="Sửa" onClick={() => openEdit(u)}>
                       <Pencil size={14} />
                     </button>
@@ -284,13 +342,14 @@ export default function UsersPage() {
                     >
                       <Trash2 size={14} />
                     </button>
-                  </td>
-                )}
+                    </>
+                  )}
+                </td>
               </tr>
             ))}
             {items.length === 0 && !loading && (
               <tr>
-                <td colSpan={isAdmin ? 7 : 6} className="text-center text-slate-400 py-10">
+                <td colSpan={9} className="text-center text-slate-400 py-10">
                   Không có dữ liệu (kiểm tra seed Development hoặc quyền Admin/Manager)
                 </td>
               </tr>
@@ -317,8 +376,19 @@ export default function UsersPage() {
         open={modal}
         title={editing ? 'Sửa người dùng' : 'Thêm người dùng'}
         onClose={() => setModal(false)}
+        panelClassName="max-w-lg max-h-[calc(100vh-2rem)] overflow-y-auto"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setModal(false)}>
+              Hủy
+            </Button>
+            <Button type="submit" form="user-form" loading={saving}>
+              Lưu
+            </Button>
+          </>
+        }
       >
-          <form onSubmit={onSave} className="space-y-3">
+          <form id="user-form" onSubmit={onSave} className="space-y-3">
             <div>
               <label className="label">Họ tên</label>
               <input
@@ -339,9 +409,7 @@ export default function UsersPage() {
               />
             </div>
             <div>
-              <label className="label">
-                {editing ? 'Mật khẩu mới (để trống nếu giữ)' : 'Mật khẩu'}
-              </label>
+              <label className="label">{editing ? 'Mật khẩu mới (để trống nếu giữ)' : 'Mật khẩu'}</label>
               <input
                 className="input"
                 type="password"
@@ -360,19 +428,49 @@ export default function UsersPage() {
               />
             </div>
             <div>
-              <label className="label">Vai trò</label>
-              <select
-                className="input"
-                value={form.role}
-                onChange={(e) => setForm({ ...form, role: e.target.value as UserRole })}
-              >
-                {roles.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
+              <label className="label">Giới tính</label>
+              <Select
+                value={form.gender}
+                onValueChange={(value) => setForm({ ...form, gender: value })}
+                placeholder="-- Chọn --"
+                options={[
+                  { value: 'Male', label: 'Nam' },
+                  { value: 'Female', label: 'Nữ' },
+                  { value: 'Other', label: 'Khác' },
+                ]}
+              />
             </div>
+            <div>
+              <label className="label">Địa chỉ</label>
+              <input
+                className="input"
+                value={form.address}
+                onChange={(e) => setForm({ ...form, address: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="label">Ngày sinh</label>
+              <input
+                className="input"
+                type="date"
+                value={form.dateOfBirth}
+                onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className="label">Vai trò</label>
+              <Select
+                value={form.role}
+                onValueChange={(value) => setForm({ ...form, role: value as UserRole, serviceCenterId: value === 'Customer' ? 0 : form.serviceCenterId })}
+                options={roles.map((role) => ({ value: role, label: role }))}
+              />
+            </div>
+            {form.role !== 'Customer' && <Select label="Cơ sở làm việc" value={form.serviceCenterId}
+              placeholder={form.role === 'Admin' ? 'Toàn hệ thống' : '-- Chọn cơ sở --'}
+              required={form.role !== 'Admin' && centers.length > 0}
+              onValueChange={value => setForm({...form, serviceCenterId: +value})}
+              options={centers.map(c => ({value: c.id, label: c.name}))} />}
+            {error && <Alert type="error">{error}</Alert>}
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
@@ -381,15 +479,32 @@ export default function UsersPage() {
               />
               Đang hoạt động
             </label>
-            <div className="flex justify-end gap-2 pt-2">
-              <Button type="button" variant="secondary" onClick={() => setModal(false)}>
-                Hủy
-              </Button>
-              <Button type="submit" loading={saving}>
-                Lưu
-              </Button>
-            </div>
           </form>
+      </Modal>
+      <Modal
+          open={Boolean(detail)}
+          onClose={() => setDetail(null)}
+          title={detail ? `Chi tiết người dùng #${detail.id}` : 'Chi tiết người dùng'}
+          footer={<Button variant="secondary" onClick={() => setDetail(null)}>Đóng</Button>}
+      >
+          {detail && (
+            <DetailGrid>
+              <DetailItem label="Họ tên"><div className="flex items-center gap-2"><UserAvatar url={detail.avatarUrl} name={detail.fullName} className="h-16 w-16" />{detail.fullName}</div></DetailItem>
+              <DetailItem label="Cơ sở">{detail.serviceCenterName || '—'}</DetailItem>
+              <DetailItem label="Email">{detail.email}</DetailItem>
+              <DetailItem label="Số điện thoại">{detail.phone || '—'}</DetailItem>
+              <DetailItem label="Vai trò">{detail.role}</DetailItem>
+              <DetailItem label="Trạng thái">{detail.isActive ? 'Đang hoạt động' : 'Ngừng hoạt động'}</DetailItem>
+              <DetailItem label="Ngày sinh">
+                {detail.dateOfBirth ? format(new Date(detail.dateOfBirth), 'dd/MM/yyyy') : '—'}
+              </DetailItem>
+              <DetailItem label="Giới tính">{detail.gender || '—'}</DetailItem>
+              <DetailItem label="Ngày tạo">
+                {detail.createdAt ? format(new Date(detail.createdAt), 'dd/MM/yyyy') : '—'}
+              </DetailItem>
+              <DetailItem label="Địa chỉ" full>{detail.address || '—'}</DetailItem>
+            </DetailGrid>
+          )}
       </Modal>
     </div>
   );

@@ -1,12 +1,13 @@
 import { FormEvent, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api, getErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import type { WarrantyCard, Product, User } from '../types';
-import { Plus, Pencil, Trash2 } from 'lucide-react';
+import { Eye, Plus, Pencil, Trash2 } from 'lucide-react';
 import { format } from 'date-fns';
-import { Button, Alert, PageHeader, EmptyState, Select, Input } from '../components/ui';
-import { useSort } from '../hooks/useSort';
+import { Button, Alert, PageHeader, EmptyState, Select, Input, Modal, DetailGrid, DetailItem } from '../components/ui';
 import { SortHeader } from '../components/SortHeader';
+import { Pagination, parsePaged } from '../components/Pagination';
 
 function mapCard(d: any): WarrantyCard {
   return {
@@ -30,6 +31,8 @@ const statusColor: Record<string, string> = {
 
 export default function WarrantyCardsPage() {
   const { hasRole } = useAuthStore();
+  const navigate = useNavigate();
+  const isCustomer = hasRole('Customer');
   const canWrite = hasRole('Admin', 'Manager', 'Receptionist');
   const [items, setItems] = useState<WarrantyCard[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -39,34 +42,81 @@ export default function WarrantyCardsPage() {
   const [form, setForm] = useState({ productId: 0, customerId: 0, startDate: '' });
   const [editId, setEditId] = useState<number | null>(null);
   const [editStatus, setEditStatus] = useState('Active');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalCount, setTotalCount] = useState(0);
+  const [sortBy, setSortBy] = useState('id');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [keyword, setKeyword] = useState('');
+  const [appliedKeyword, setAppliedKeyword] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [detail, setDetail] = useState<WarrantyCard | null>(null);
 
-  const load = async () => {
+  const load = async (p = page, size = pageSize) => {
     try {
-      const [cardsRes, prodRes] = await Promise.all([
-        api.get('/api/warranty-cards'),
-        api.get('/api/products'),
-      ]);
-      setItems((Array.isArray(cardsRes.data) ? cardsRes.data : []).map(mapCard));
-      setProducts((Array.isArray(prodRes.data) ? prodRes.data : []).map((d: any) => ({
-        id: d.id ?? d.Id,
-        name: d.name ?? d.Name,
-        brand: d.brand ?? d.Brand,
-        model: d.model ?? d.Model,
-        serialNumber: d.serialNumber ?? d.SerialNumber,
-        warrantyMonths: d.warrantyMonths ?? d.WarrantyMonths,
-        createdAt: d.createdAt ?? d.CreatedAt,
-      })));
+      const { data } = await api.get('/api/warranty-cards', {
+        params: {
+          pageNumber: p,
+          pageSize: size,
+          keyword: appliedKeyword || undefined,
+          status: statusFilter || undefined,
+          sortBy,
+          sortDir,
+        },
+      });
+      const parsed = parsePaged(data, mapCard);
+      setItems(parsed.items);
+      setPage(parsed.page);
+      setPageSize(parsed.pageSize);
+      setTotalPages(parsed.totalPages);
+      setTotalCount(parsed.totalCount);
+      setError('');
+    } catch (err) {
+      setError(getErrorMessage(err));
+    }
+  };
+
+  useEffect(() => {
+    load(page, pageSize);
+  }, [page, pageSize, sortBy, sortDir, appliedKeyword, statusFilter]);
+
+  const loadOptions = async () => {
+    try {
+      const allProducts: Product[] = [];
+      let productPage = 1;
+      let productTotalPages = 1;
+
+      do {
+        const { data } = await api.get('/api/products', {
+          params: { pageNumber: productPage, pageSize: 100 },
+        });
+        const parsed = parsePaged(data, (d: any) => ({
+          id: d.id ?? d.Id,
+          name: d.name ?? d.Name,
+          brand: d.brand ?? d.Brand,
+          model: d.model ?? d.Model,
+          serialNumber: d.serialNumber ?? d.SerialNumber,
+          warrantyMonths: d.warrantyMonths ?? d.WarrantyMonths,
+          createdAt: d.createdAt ?? d.CreatedAt,
+        }));
+        allProducts.push(...parsed.items);
+        productTotalPages = parsed.totalPages;
+        productPage += 1;
+      } while (productPage <= productTotalPages);
+      setProducts(allProducts);
+
       if (canWrite) {
         try {
           const custRes = await api.get('/api/users/customers');
-          setCustomers((Array.isArray(custRes.data) ? custRes.data : []).map((d: any) => ({
+          setCustomers(parsePaged(custRes.data, (d: any) => ({
             id: d.id ?? d.Id,
             fullName: d.fullName ?? d.FullName,
             email: d.email ?? d.Email,
             role: d.role ?? d.Role,
             isActive: d.isActive ?? d.IsActive,
             createdAt: d.createdAt ?? d.CreatedAt,
-          })));
+          })).items);
         } catch { /* */ }
       }
     } catch (err) {
@@ -74,8 +124,15 @@ export default function WarrantyCardsPage() {
     }
   };
 
-  useEffect(() => { load(); }, []);
-  const { sorted, sortKey, sortDir, toggle } = useSort(items, 'id', 'desc');
+  useEffect(() => {
+    if (canWrite) void loadOptions();
+  }, [canWrite]);
+
+  const toggleSort = (column: string) => {
+    setSortDir((direction) => sortBy === column ? (direction === 'asc' ? 'desc' : 'asc') : 'asc');
+    setSortBy(column);
+    setPage(1);
+  };
 
   const onCreate = async (e: FormEvent) => {
     e.preventDefault();
@@ -116,77 +173,158 @@ export default function WarrantyCardsPage() {
     }
   };
 
+  const openCreate = () => {
+    setForm({ productId: 0, customerId: 0, startDate: '' });
+    setShowForm(true);
+    void loadOptions();
+  };
+
   return (
     <div className="space-y-4">
       <PageHeader title="Phiếu bảo hành" subtitle="Quản lý thời hạn bảo hành thiết bị"
-        actions={canWrite ? <Button icon={<Plus size={16} />} onClick={() => setShowForm(!showForm)}>Tạo phiếu BH</Button> : undefined} />
+        actions={canWrite ? <Button icon={<Plus size={16} />} onClick={openCreate}>Tạo phiếu BH</Button> : isCustomer ? <Button icon={<Plus size={16} />} onClick={() => navigate('/repair-requests?create=1')}>Gửi yêu cầu sửa chữa</Button> : undefined} />
 
       {error && <Alert type="error">{error}</Alert>}
+      {isCustomer && <div className="card p-4 text-sm text-slate-600">Chọn phiếu còn hiệu lực để yêu cầu bảo hành, hoặc gửi yêu cầu sửa chữa thiết bị khác bằng cách chọn sản phẩm mẫu / tự nhập tên. Yêu cầu ngoài bảo hành có thể phát sinh chi phí.</div>}
 
-      {showForm && (
-        <form onSubmit={onCreate} className="card p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <Modal
+        open={showForm}
+        onClose={() => setShowForm(false)}
+        title="Tạo phiếu bảo hành"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setShowForm(false)}>Hủy</Button>
+            <Button type="submit" form="warranty-card-form">Lưu</Button>
+          </>
+        }
+      >
+        <form id="warranty-card-form" onSubmit={onCreate} className="space-y-3">
           <Select label="Sản phẩm" value={form.productId} required placeholder="-- Chọn --"
-            onChange={(e) => setForm({ ...form, productId: +e.target.value })}
+            onValueChange={(value) => setForm({ ...form, productId: +value })}
             options={products.map((p) => ({ value: p.id, label: `${p.name} (${p.serialNumber})` }))} />
           <Select label="Khách hàng" value={form.customerId} required placeholder="-- Chọn --"
-            onChange={(e) => setForm({ ...form, customerId: +e.target.value })}
+            onValueChange={(value) => setForm({ ...form, customerId: +value })}
             options={customers.map((c) => ({ value: c.id, label: `${c.fullName} (${c.email})` }))} />
           <Input label="Ngày bắt đầu" type="date" value={form.startDate}
             onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
-          <div className="flex items-end gap-2">
-            <Button type="submit">Lưu</Button>
-            <Button type="button" variant="secondary" onClick={() => setShowForm(false)}>Hủy</Button>
-          </div>
         </form>
-      )}
+      </Modal>
 
-      {editId && canWrite && (
-        <div className="card p-4 flex flex-wrap items-end gap-3">
-          <Select label={`Cập nhật trạng thái #${editId}`} value={editStatus}
-            onChange={(e) => setEditStatus(e.target.value)}
+      <Modal
+        open={Boolean(editId && canWrite)}
+        onClose={() => setEditId(null)}
+        title={`Sửa trạng thái phiếu bảo hành${editId ? ` #${editId}` : ''}`}
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setEditId(null)}>Hủy</Button>
+            <Button onClick={onUpdateStatus}>Lưu</Button>
+          </>
+        }
+      >
+          <Select label="Trạng thái" value={editStatus}
+            onValueChange={setEditStatus}
             options={[
               { value: 'Active', label: 'Active' },
               { value: 'Expired', label: 'Expired' },
               { value: 'Voided', label: 'Voided' },
             ]} />
-          <Button onClick={onUpdateStatus}>Lưu</Button>
-          <Button variant="secondary" onClick={() => setEditId(null)}>Hủy</Button>
+      </Modal>
+
+      <div className="card p-4">
+        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+          <div className="flex-1 min-w-0">
+            <Input
+              label="Tìm kiếm"
+              placeholder="Sản phẩm, số serial hoặc khách hàng"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  setAppliedKeyword(keyword.trim());
+                  setPage(1);
+                }
+              }}
+            />
+          </div>
+          <Modal
+            open={Boolean(detail)}
+            onClose={() => setDetail(null)}
+            title={detail ? `Chi tiết phiếu bảo hành #${detail.id}` : 'Chi tiết phiếu bảo hành'}
+            footer={<Button variant="secondary" onClick={() => setDetail(null)}>Đóng</Button>}
+          >
+            {detail && (
+              <DetailGrid>
+                <DetailItem label="Sản phẩm">{detail.productName || `Sản phẩm #${detail.productId}`}</DetailItem>
+                <DetailItem label="Serial"><span className="font-mono text-xs">{detail.productSerial || '—'}</span></DetailItem>
+                <DetailItem label="Khách hàng">{detail.customerName || `Khách hàng #${detail.customerId}`}</DetailItem>
+                <DetailItem label="Ngày bắt đầu">{detail.startDate ? format(new Date(detail.startDate), 'dd/MM/yyyy') : '—'}</DetailItem>
+                <DetailItem label="Ngày kết thúc">{detail.endDate ? format(new Date(detail.endDate), 'dd/MM/yyyy') : '—'}</DetailItem>
+                <DetailItem label="Trạng thái">{detail.status}</DetailItem>
+              </DetailGrid>
+            )}
+          </Modal>
+          <div className="w-full sm:w-44 shrink-0">
+            <Select
+              label="Trạng thái"
+              value={statusFilter}
+              onValueChange={(value) => { setStatusFilter(value); setPage(1); }}
+              options={[
+                { value: '', label: 'Tất cả' },
+                { value: 'Active', label: 'Active' },
+                { value: 'Expired', label: 'Expired' },
+                { value: 'Voided', label: 'Voided' },
+              ]}
+            />
+          </div>
+          <div className="shrink-0">
+            <Button className="w-full sm:w-auto" onClick={() => { setAppliedKeyword(keyword.trim()); setPage(1); }}>Tìm</Button>
+          </div>
         </div>
-      )}
+      </div>
 
       <div className="card overflow-x-auto">
         <table className="data-table">
           <thead>
             <tr>
-              <SortHeader label="ID" column="id" sortKey={sortKey} sortDir={sortDir} onToggle={toggle} />
-              <SortHeader label="Sản phẩm" column="productName" sortKey={sortKey} sortDir={sortDir} onToggle={toggle} />
-              <SortHeader label="Khách hàng" column="customerName" sortKey={sortKey} sortDir={sortDir} onToggle={toggle} />
-              <SortHeader label="Bắt đầu" column="startDate" sortKey={sortKey} sortDir={sortDir} onToggle={toggle} />
-              <SortHeader label="Kết thúc" column="endDate" sortKey={sortKey} sortDir={sortDir} onToggle={toggle} />
-              <SortHeader label="Trạng thái" column="status" sortKey={sortKey} sortDir={sortDir} onToggle={toggle} />
-              {canWrite && <th className="px-4 py-3 text-right text-xs font-semibold uppercase">Thao tác</th>}
+              <SortHeader label="Sản phẩm" column="productName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Khách hàng" column="customerName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Kết thúc" column="endDate" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Trạng thái" column="status" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <th className="px-4 py-3 text-right text-xs font-semibold uppercase">Thao tác</th>
             </tr>
           </thead>
           <tbody>
-            {sorted.map((c) => (
+            {items.map((c) => (
               <tr key={c.id}>
-                <td>#{c.id}</td>
                 <td>{c.productName || `SP #${c.productId}`}</td>
                 <td>{c.customerName || `KH #${c.customerId}`}</td>
-                <td>{c.startDate ? format(new Date(c.startDate), 'dd/MM/yyyy') : '-'}</td>
                 <td>{c.endDate ? format(new Date(c.endDate), 'dd/MM/yyyy') : '-'}</td>
                 <td><span className={statusColor[c.status] || 'badge-neutral'}>{c.status}</span></td>
-                {canWrite && (
-                  <td className="text-right space-x-1">
+                <td className="text-right whitespace-nowrap space-x-1">
+                  <button type="button" className="btn-ghost btn-sm" title="Chi tiết" onClick={() => setDetail(c)}>
+                    <Eye size={14} />
+                  </button>
+                  {isCustomer && c.status === 'Active' && <Button size="sm" onClick={() => navigate(`/repair-requests?create=1&card=${c.id}`)}>Yêu cầu bảo hành</Button>}
+                  {canWrite && (
+                    <>
                     <button className="btn-ghost btn-sm" onClick={() => { setEditId(c.id); setEditStatus(c.status); }}><Pencil size={14} /></button>
                     <button className="btn-ghost btn-sm text-red-600" onClick={() => onDelete(c.id)}><Trash2 size={14} /></button>
-                  </td>
-                )}
+                    </>
+                  )}
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
-        {sorted.length === 0 && <EmptyState title="Không có phiếu bảo hành" />}
+        {items.length === 0 && <EmptyState title="Không có phiếu bảo hành" />}
+        <Pagination
+          page={page}
+          totalPages={totalPages}
+          totalCount={totalCount}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
+        />
       </div>
     </div>
   );

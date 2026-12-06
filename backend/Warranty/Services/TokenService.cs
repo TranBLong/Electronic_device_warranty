@@ -36,6 +36,8 @@ public sealed class TokenService
             [
                 new Claim(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
                 new Claim(ClaimTypes.NameIdentifier, user.Id.ToString()),
+                // Identity.Name đọc claim "name" theo cấu hình NameClaimType.
+                new Claim("name", user.FullName),
                 new Claim("role", role),
                 new Claim(ClaimTypes.Role, role),
                 new Claim(JwtRegisteredClaimNames.Email, user.Email)

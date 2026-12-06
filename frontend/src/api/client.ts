@@ -5,7 +5,6 @@ const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
 export const api = axios.create({
   baseURL: API_BASE,
-  headers: { 'Content-Type': 'application/json' },
 });
 
 api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
@@ -23,7 +22,7 @@ api.interceptors.response.use(
   (res) => res,
   async (error: AxiosError) => {
     const original = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
-    if (error.response?.status === 401 && !original._retry) {
+    if (error.response?.status === 401 && original && !original._retry && !original.url?.includes('/api/auth/')) {
       const refreshToken = useAuthStore.getState().refreshToken;
       if (!refreshToken) {
         useAuthStore.getState().logout();
@@ -64,8 +63,9 @@ api.interceptors.response.use(
 
 export function getErrorMessage(err: unknown): string {
   if (axios.isAxiosError(err)) {
-    const data = err.response?.data as { title?: string; detail?: string; message?: string } | undefined;
-    return data?.title || data?.detail || data?.message || err.message || 'Đã xảy ra lỗi';
+    const data = err.response?.data as { title?: string; detail?: string; message?: string; errors?: Record<string, string[]> } | undefined;
+    const validation = data?.errors && Object.values(data.errors).flat().join('; ');
+    return validation || data?.detail || data?.title || data?.message || err.message || 'Đã xảy ra lỗi';
   }
   if (err instanceof Error) return err.message;
   return 'Đã xảy ra lỗi không xác định';

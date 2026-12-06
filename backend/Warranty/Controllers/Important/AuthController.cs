@@ -22,6 +22,7 @@ public sealed class AuthController(
 {
     // refresh lifetime from JwtOptions via TokenService
 
+    /// <summary>Registers a customer account.</summary>
     [AllowAnonymous]
     [HttpPost("register")]
     public async Task<ActionResult<UserResponse>> Register(RegisterRequest request, CancellationToken cancellationToken)
@@ -43,6 +44,9 @@ public sealed class AuthController(
             Email = normalizedEmail,
             PasswordHash = PasswordHashing.Hash(request.Password),
             Phone = request.Phone?.Trim(),
+            Address = request.Address?.Trim(),
+            DateOfBirth = request.DateOfBirth,
+            Gender = request.Gender,
             Role = UserRole.Customer
         };
 
@@ -59,6 +63,7 @@ public sealed class AuthController(
         return Created("/api/auth/register", ToResponse(user));
     }
 
+    /// <summary>Authenticates a user and returns access and refresh tokens.</summary>
     [AllowAnonymous]
     [HttpPost("login")]
     public async Task<ActionResult<AuthResponse>> Login(LoginRequest request, CancellationToken cancellationToken)
@@ -76,6 +81,7 @@ public sealed class AuthController(
         return Ok(await IssueTokensAsync(user, cancellationToken));
     }
 
+    /// <summary>Rotates a refresh token and returns a new token pair.</summary>
     [AllowAnonymous]
     [HttpPost("refresh")]
     public async Task<ActionResult<AuthResponse>> Refresh(RefreshRequest request, CancellationToken cancellationToken)
@@ -149,12 +155,18 @@ public sealed class AuthController(
     private static bool IsUniqueConstraintViolation(DbUpdateException exception) =>
         exception.InnerException is SqlException { Number: 2601 or 2627 };
 
-    private static UserResponse ToResponse(User user) => new(
+    private UserResponse ToResponse(User user) => new(
         user.Id,
         user.FullName,
         user.Email,
         user.Phone,
+        user.Address,
+        user.DateOfBirth,
+        user.Gender,
         user.Role,
         user.IsActive,
-        user.CreatedAt);
+        user.CreatedAt,
+        string.IsNullOrWhiteSpace(user.AvatarPath)
+            ? $"{Request.Scheme}://{Request.Host}/default-avatar.svg"
+            : $"{Request.Scheme}://{Request.Host}/uploads/{user.AvatarPath.TrimStart('/')}");
 }

@@ -62,6 +62,8 @@ npm run dev
 | tech01@warranty.local | Technician@123 | Technician |
 | customer01@warranty.local | Customer@123 | Customer |
 
+Các tài khoản trên được `DatabaseSeeder` tạo trong môi trường Development khi bảng Users còn trống; đây là thông tin demo, không dùng trong production.
+
 ## Bảo mật
 
 - Mật khẩu: **BCrypt** (`PasswordHashing.Hash` / `Verify`)
@@ -76,12 +78,17 @@ npm run dev
 | POST | /api/auth/login | Anonymous |
 | POST | /api/auth/refresh | Anonymous |
 | CRUD | /api/users | Admin |
-| CRUD | /api/products | Read: auth · Write: Admin |
+| CRUD | /api/products | Read: auth · Write: Admin, Manager |
 | GET/POST | /api/warranty-cards | Theo role |
 | GET/POST | /api/repair-requests | Theo role |
+| POST | /api/repair-requests/{id}/reopen | Admin, Manager (Completed, chưa có hóa đơn) |
 | PUT | /api/repair-requests/{id}/technician | Receptionist, Manager |
-| PUT | /api/repair-requests/{id}/status | Technician được gán |
+| PUT | /api/repair-requests/{id}/status | Technician được gán; Receptionist chỉ xác nhận Returned; Manager/Admin |
 | GET | /api/reports/summary | Admin, Manager |
 | CRUD | /api/categories, /api/parts, /api/service-centers | Theo role |
 
 Chi tiết: xem `HUONG_DAN_CHAY.md`.
+
+## Nâng cấp và kiểm thử theo vai trò
+
+Xem [Hướng dẫn nâng cấp và kiểm thử](docs/NANG_CAP_VA_KIEM_THU.md), bộ kiểm thử HTTP `tests/role_smoke.py` và nhật ký `docs/KIEM_THU_THUC_TE.log`.

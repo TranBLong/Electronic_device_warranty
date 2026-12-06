@@ -61,9 +61,15 @@ export const useAuthStore = create<AuthState>()(
             fullName: (data as any).fullName ?? (data as any).FullName,
             email: (data as any).email ?? (data as any).Email,
             phone: (data as any).phone ?? (data as any).Phone,
+            address: (data as any).address ?? (data as any).Address ?? null,
+            dateOfBirth: (data as any).dateOfBirth ?? (data as any).DateOfBirth ?? null,
+            gender: (data as any).gender ?? (data as any).Gender ?? null,
             role: (data as any).role ?? (data as any).Role,
             isActive: (data as any).isActive ?? (data as any).IsActive,
             createdAt: (data as any).createdAt ?? (data as any).CreatedAt,
+            avatarUrl: (data as any).avatarUrl ?? (data as any).AvatarUrl ?? '/default-avatar.svg',
+            serviceCenterId: data.serviceCenterId ?? (data as any).ServiceCenterId,
+            serviceCenterName: data.serviceCenterName ?? (data as any).ServiceCenterName,
           };
           set({ user });
           return user;

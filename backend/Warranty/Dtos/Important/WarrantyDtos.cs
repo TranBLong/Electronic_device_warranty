@@ -14,6 +14,13 @@ public sealed class CreateWarrantyCardRequest
     public DateTime StartDate { get; init; }
 }
 
+public sealed class UpdateWarrantyCardRequest
+{
+    public DateTime? StartDate { get; init; }
+    public DateTime? EndDate { get; init; }
+    public WarrantyStatus? Status { get; init; }
+}
+
 public sealed record WarrantyCardResponse(
     int Id,
     int ProductId,
@@ -21,6 +28,15 @@ public sealed record WarrantyCardResponse(
     string SerialNumber,
     int CustomerId,
     string CustomerName,
+    DateTime StartDate,
+    DateTime EndDate,
+    WarrantyStatus Status);
+
+public sealed record WarrantyCardLookupResponse(
+    int Id,
+    int ProductId,
+    string ProductName,
+    string SerialNumber,
     DateTime StartDate,
     DateTime EndDate,
     WarrantyStatus Status);

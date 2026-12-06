@@ -8,7 +8,7 @@
 |---|---|
 | Admin | Quản trị toàn hệ thống: CRUD User, xem toàn bộ dữ liệu |
 | Manager | Xem báo cáo/thống kê, quản lý trung tâm bảo hành |
-| Receptionist | Tạo WarrantyCard, tạo RepairRequest, gán Technician |
+| Receptionist | Tạo WarrantyCard, tạo RepairRequest, gán Technician, xác nhận bàn giao máy (Completed → Returned) |
 | Technician | Xem RepairRequest được giao, cập nhật trạng thái sửa chữa |
 | Customer | Xem sản phẩm và phiếu bảo hành của chính mình, theo dõi tiến độ sửa chữa |
 
@@ -41,7 +41,8 @@
 2. **Yêu cầu sửa chữa**: Customer hoặc Receptionist tạo `RepairRequest` từ một `WarrantyCard` còn hiệu lực (`Status = Active` và `EndDate >= hôm nay`).
 3. **Phân công**: Receptionist hoặc Manager gán `TechnicianId` cho `RepairRequest`.
 4. **Cập nhật tiến độ**: Technician đổi `Status` của `RepairRequest`; mỗi lần đổi ghi 1 dòng vào `RepairRequestStatusHistory`.
-5. **Hoàn tất**: Status chuyển `Completed` → `Returned` khi trả máy cho khách.
+5. **Xác nhận bàn giao**: Receptionist, Manager hoặc Admin chuyển `Completed` → `Returned` khi trả máy cho khách.
+6. **Mở lại xử lý**: Chỉ Admin/Manager được mở lại phiếu `Completed` sang `InProgress` khi chưa lập hóa đơn; bắt buộc nhập lý do.
 
 ## Quy tắc nghiệp vụ (validation quan trọng)
 - Không tạo `RepairRequest` nếu `WarrantyCard.Status != Active` hoặc đã hết hạn.
@@ -55,6 +56,22 @@
 - Endpoint `/api/auth/refresh` dùng Refresh Token còn hiệu lực để cấp Access Token mới, xoay vòng (rotate) Refresh Token cũ.
 - Payload JWT chứa: `sub` (UserId), `role`, `email`.
 
+### Tài khoản demo (Development)
+| Email | Mật khẩu | Vai trò |
+|---|---|---|
+| `admin@warranty.local` | `Admin@123` | Admin |
+| `manager@warranty.local` | `Manager@123` | Manager |
+| `reception@warranty.local` | `Receptionist@123` | Receptionist |
+| `tech01@warranty.local` | `Technician@123` | Technician |
+| `customer01@warranty.local` | `Customer@123` | Customer |
+
+Các tài khoản được tạo khi `DatabaseSeeder` chạy trong Development và bảng `Users` đang trống. Chỉ dùng mật khẩu này cho môi trường demo.
+
 ## Phạm vi hiện tại
-Chỉ các entity/luồng ở trên. Các phần sau **chưa làm** trong giai đoạn này:
-ServiceCenter, SparePart, Invoice/Payment, Notification, Feedback, AuditLog.
+Ngoài các luồng cốt lõi phía trên, phiên bản hiện tại còn triển khai Category, Part, RepairRequestPart, ServiceCenter, Invoice, Payment, Notification, RepairRequestAttachment, Feedback và AuditLog.
+
+### AuditLog
+- Ghi nhận các thao tác tạo, cập nhật và xóa dữ liệu nghiệp vụ.
+- Lưu người thực hiện, thời điểm, loại thao tác, entity và các giá trị thay đổi.
+- Không ghi mật khẩu, password hash, access token, refresh token hoặc dữ liệu xác thực nhạy cảm.
+- API quản lý AuditLog chỉ dành cho Admin.
