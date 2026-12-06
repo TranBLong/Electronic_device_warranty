@@ -30,7 +30,8 @@ public sealed class ReportsController(AppDbContext dbContext) : ControllerBase
                 request => request.Status == RepairRequestStatus.InProgress,
                 cancellationToken),
             await dbContext.RepairRequests.CountAsync(
-                request => request.Status == RepairRequestStatus.Completed,
+                request => request.Status == RepairRequestStatus.Completed ||
+                           request.Status == RepairRequestStatus.Returned,
                 cancellationToken));
         return Ok(result);
     }
