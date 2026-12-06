@@ -284,11 +284,13 @@ export default function WarrantyCardsPage() {
         <TableColumnSettings
           tableId="warranty-cards"
           columns={isCustomer ? [
+            { key: 'id', label: 'ID', width: 70 },
             { key: 'product', label: 'Sản phẩm', width: 300 },
             { key: 'endDate', label: 'Kết thúc', width: 180 },
             { key: 'status', label: 'Trạng thái', width: 180 },
             { key: 'actions', label: 'Thao tác', width: 150, hideable: false },
           ] : [
+            { key: 'id', label: 'ID', width: 70 },
             { key: 'product', label: 'Sản phẩm', width: 250 },
             { key: 'customer', label: 'Khách hàng', width: 200 },
             { key: 'endDate', label: 'Kết thúc', width: 160 },
@@ -299,6 +301,14 @@ export default function WarrantyCardsPage() {
         <table className="data-table warranty-table" data-column-table="warranty-cards">
           <thead>
             <tr>
+              <SortHeader
+                label="ID"
+                column="id"
+                sortKey={sortBy}
+                sortDir={sortDir}
+                onToggle={toggleSort}
+              />
+
               <SortHeader label="Sản phẩm" column="productName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               {!isCustomer && (
                 <SortHeader label="Khách hàng" column="customerName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
@@ -311,6 +321,10 @@ export default function WarrantyCardsPage() {
           <tbody>
             {items.map((c) => (
               <tr key={c.id}>
+                <td className="font-medium text-slate-600 whitespace-nowrap">
+                  #{c.id}
+                </td>
+
                 <td>{c.productName || `SP #${c.productId}`}</td>
                 {!isCustomer && (
                   <td>{c.customerName || `KH #${c.customerId}`}</td>
