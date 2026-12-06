@@ -155,6 +155,15 @@ public static partial class DatabaseSeeder
 
         rrTouch.IsChargeable = true;   // hư hỏng do rơi
         rrTouch.LaborCost = 300_000m;
+        // Có hóa đơn và khoản đặt cọc nên phiếu phải ở trạng thái đã hoàn tất sửa chữa.
+        rrTouch.Status = RepairRequestStatus.Completed;
+        rrTouch.UpdatedAt = Utc(2025, 02, 02, 11, 15);
+        var rrTouchInProgressHistory = await dbContext.RepairRequestStatusHistories
+            .SingleOrDefaultAsync(history =>
+                history.RepairRequestId == rrTouch.Id &&
+                history.NewStatus == RepairRequestStatus.InProgress);
+        if (rrTouchInProgressHistory is not null)
+            rrTouchInProgressHistory.ChangedAt = Utc(2025, 02, 02, 10, 30);
         rrPort.IsChargeable = true;    // hết hạn bảo hành
         rrPort.LaborCost = 150_000m;
         rrFlicker.IsChargeable = true; // hỏng do sốc điện
@@ -230,6 +239,14 @@ public static partial class DatabaseSeeder
         };
 
         dbContext.RepairRequestStatusHistories.AddRange(extraHistories);
+        dbContext.RepairRequestStatusHistories.Add(new RepairRequestStatusHistory
+        {
+            RepairRequestId = rrTouch.Id,
+            OldStatus = RepairRequestStatus.InProgress,
+            NewStatus = RepairRequestStatus.Completed,
+            ChangedBy = technician.Id,
+            ChangedAt = Utc(2025, 02, 02, 11, 15)
+        });
 
         // ---------- RepairRequestParts (giá chốt tại thời điểm sửa) ----------
         var repairParts = new[]
