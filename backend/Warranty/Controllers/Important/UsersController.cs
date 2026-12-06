@@ -227,6 +227,21 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
             return Conflict(new ProblemDetails { Title = "Email is already registered." });
         }
 
+        var isDeactivatingTechnician =
+            user.Role == UserRole.Technician &&
+            (request.Role.Value != UserRole.Technician || !request.IsActive);
+        if (isDeactivatingTechnician &&
+            await dbContext.RepairRequests.AnyAsync(
+                repair => repair.TechnicianId == user.Id &&
+                          repair.Status == RepairRequestStatus.InProgress,
+                cancellationToken))
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "This technician still has InProgress repair requests. Reassign those requests before deactivating or changing the technician role."
+            });
+        }
+
         var credentialsChanged = user.Role != request.Role.Value || user.IsActive != request.IsActive;
         user.FullName = request.FullName.Trim();
         user.Email = email;
@@ -268,6 +283,18 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
         if (user is null)
         {
             return NotFound();
+        }
+
+        if (user.Role == UserRole.Technician &&
+            await dbContext.RepairRequests.AnyAsync(
+                repair => repair.TechnicianId == id &&
+                          repair.Status == RepairRequestStatus.InProgress,
+                cancellationToken))
+        {
+            return Conflict(new ProblemDetails
+            {
+                Title = "This technician still has InProgress repair requests. Reassign those requests before deactivating the account."
+            });
         }
 
         user.IsActive = false;
