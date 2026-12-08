@@ -18,8 +18,8 @@ type Props = {
   columns: TableColumn[];
 };
 
-const MIN_WIDTH = 10;
-const MAX_WIDTH = 500;
+const MIN_WIDTH = 60;
+const MAX_WIDTH = 700;
 
 function getDefaults(columns: TableColumn[]) {
   return Object.fromEntries(
@@ -109,7 +109,7 @@ export function TableColumnSettings({ tableId, columns }: Props) {
     if (!preference?.visible) {
       return `
         ${selector} {
-          visibility: collapse !important;
+          display: none !important;
           width: 0 !important;
           min-width: 0 !important;
           max-width: 0 !important;
@@ -135,7 +135,7 @@ export function TableColumnSettings({ tableId, columns }: Props) {
           table[data-column-table="${tableId}"] {
             table-layout: fixed;
             width: 100%;
-            min-width: ${visibleWidth}px;
+            min-width: max(100%, ${visibleWidth}px);
           }
           ${cssRules}
         `}
