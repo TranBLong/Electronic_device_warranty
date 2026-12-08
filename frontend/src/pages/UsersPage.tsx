@@ -298,13 +298,15 @@ export default function UsersPage() {
         <TableColumnSettings
           tableId="users"
           columns={[
-            { key: 'fullName', label: 'Họ tên', width: 190 },
+            { key: 'fullName', label: 'Họ tên', width: 220 },
             { key: 'email', label: 'Email', width: 230 },
             { key: 'phone', label: 'Số điện thoại', width: 150 },
             { key: 'role', label: 'Vai trò', width: 130 },
+            { key: 'serviceCenter', label: 'Cơ sở', width: 180 },
+            { key: 'performance', label: 'Đánh giá KT', width: 180 },
             { key: 'status', label: 'Trạng thái', width: 130 },
             { key: 'createdAt', label: 'Ngày tạo', width: 150 },
-            { key: 'actions', label: 'Thao tác', width: 160, hideable: false },
+            { key: 'actions', label: 'Thao tác', width: 180, hideable: false },
           ]}
         />
         <table className="data-table" data-column-table="users">
