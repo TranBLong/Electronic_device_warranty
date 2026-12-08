@@ -193,7 +193,7 @@ export function TableColumnSettings({ tableId, columns }: Props) {
         box-sizing: border-box;
       }
     `;
-  }).join('\\n');
+  }).join('\n');
 
   return (
     <>
