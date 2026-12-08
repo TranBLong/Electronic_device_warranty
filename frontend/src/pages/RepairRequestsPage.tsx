@@ -660,10 +660,9 @@ export default function RepairRequestsPage() {
           tableId="repair-requests"
           columns={[
             { key: 'id', label: 'ID', width: 80 },
-            isCustomer
-              ? { key: 'product', label: 'Sản phẩm', width: 280 }
-              : { key: 'customer', label: 'Khách hàng', width: 190 },
-            { key: 'serviceCenter', label: 'Trung tâm bảo hành', width: 220 },
+            { key: 'customer', label: 'Khách hàng', width: 190 },
+            { key: 'product', label: 'Thiết bị', width: 280 },
+            { key: 'serviceCenter', label: 'Cơ sở', width: 220 },
             { key: 'status', label: 'Trạng thái', width: 160 },
             { key: 'technician', label: 'Kỹ thuật viên', width: 190 },
             { key: 'actions', label: 'Thao tác', width: 420, hideable: false },
