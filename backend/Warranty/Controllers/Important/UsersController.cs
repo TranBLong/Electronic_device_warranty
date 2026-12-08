@@ -149,6 +149,9 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
         q = sortKey switch
         {
             "email" => desc ? q.OrderByDescending(u => u.Email) : q.OrderBy(u => u.Email),
+            "phone" => desc ? q.OrderByDescending(u => u.Phone).ThenBy(u => u.Id) : q.OrderBy(u => u.Phone).ThenBy(u => u.Id),
+            "servicecenter" or "servicecentername" => desc ? q.OrderByDescending(u => u.ServiceCenter!.Name).ThenBy(u => u.Id) : q.OrderBy(u => u.ServiceCenter!.Name).ThenBy(u => u.Id),
+            "status" or "isactive" => desc ? q.OrderByDescending(u => u.IsActive).ThenBy(u => u.Id) : q.OrderBy(u => u.IsActive).ThenBy(u => u.Id),
             "role" => desc ? q.OrderByDescending(u => u.Role).ThenBy(u => u.FullName) : q.OrderBy(u => u.Role).ThenBy(u => u.FullName),
             "created" or "createdat" => desc ? q.OrderByDescending(u => u.CreatedAt) : q.OrderBy(u => u.CreatedAt),
             "id" => desc ? q.OrderByDescending(u => u.Id) : q.OrderBy(u => u.Id),
