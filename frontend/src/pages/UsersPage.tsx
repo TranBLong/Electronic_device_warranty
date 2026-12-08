@@ -314,11 +314,11 @@ export default function UsersPage() {
             <tr>
               <SortHeader label="Họ tên" column="fullname" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Email" column="email" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              <th>SĐT</th>
+              <SortHeader label="SĐT" column="phone" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Vai trò" column="role" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              <th>Cơ sở</th>
+              <SortHeader label="Cơ sở" column="serviceCenterName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <th>Đánh giá KT</th>
-              <th>Trạng thái</th>
+              <SortHeader label="Trạng thái" column="status" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Ngày tạo" column="createdAt" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <th className="text-right">Thao tác</th>
             </tr>
