@@ -35,10 +35,20 @@ public sealed class FeedbacksController(AppDbContext db) : ControllerBase
                 : feedbackQuery.Where(f => f.RepairRequest.TechnicianId == uid);
         }
 
+        feedbackQuery = (query.SortBy?.ToLowerInvariant()) switch
+        {
+            "repairrequest" or "repairrequestid" => query.IsDescending ? feedbackQuery.OrderByDescending(f => f.RepairRequestId).ThenByDescending(f => f.Id) : feedbackQuery.OrderBy(f => f.RepairRequestId).ThenBy(f => f.Id),
+            "customer" or "customername" => query.IsDescending ? feedbackQuery.OrderByDescending(f => f.Customer.FullName).ThenByDescending(f => f.Id) : feedbackQuery.OrderBy(f => f.Customer.FullName).ThenBy(f => f.Id),
+            "technician" or "technicianname" => query.IsDescending ? feedbackQuery.OrderByDescending(f => f.RepairRequest.Technician!.FullName).ThenByDescending(f => f.Id) : feedbackQuery.OrderBy(f => f.RepairRequest.Technician!.FullName).ThenBy(f => f.Id),
+            "rating" => query.IsDescending ? feedbackQuery.OrderByDescending(f => f.Rating).ThenByDescending(f => f.Id) : feedbackQuery.OrderBy(f => f.Rating).ThenBy(f => f.Id),
+            "comment" => query.IsDescending ? feedbackQuery.OrderByDescending(f => f.Comment).ThenByDescending(f => f.Id) : feedbackQuery.OrderBy(f => f.Comment).ThenBy(f => f.Id),
+            "id" => query.IsDescending ? feedbackQuery.OrderByDescending(f => f.Id) : feedbackQuery.OrderBy(f => f.Id),
+            _ => query.IsDescending ? feedbackQuery.OrderByDescending(f => f.CreatedAt).ThenByDescending(f => f.Id) : feedbackQuery.OrderBy(f => f.CreatedAt).ThenBy(f => f.Id)
+        };
+
         var totalCount = await feedbackQuery.CountAsync(ct);
 
         var items = await feedbackQuery
-            .OrderByDescending(f => f.CreatedAt)
             .Skip(query.Skip)
             .Take(query.Take)
             .Select(f => new FeedbackResponse(
