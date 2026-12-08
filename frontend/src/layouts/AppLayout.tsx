@@ -2,7 +2,7 @@ import UserAvatar from '../components/UserAvatar';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Package, Shield, Wrench, Users, Boxes, Tags, User, LogOut, Menu, X, Bell, Building2,
-  Settings2, Eye, EyeOff, ChevronUp, ChevronDown, RotateCcw, Receipt, MessageSquare, ClipboardList,
+  Settings2, Eye, EyeOff, GripVertical, RotateCcw, Receipt, MessageSquare, ClipboardList,
 } from 'lucide-react';
 import { useState } from 'react';
 import { useAuthStore } from '../store/authStore';
@@ -40,11 +40,13 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [editMenu, setEditMenu] = useState(false);
+  const [draggedMenuId, setDraggedMenuId] = useState<string | null>(null);
 
   const handleLogout = () => { logout(); navigate('/login'); };
   const allowed = navItems.filter((item) => !item.roles || (user && hasRole(...item.roles)));
   const allowedIds = allowed.map((item) => item.to);
-  const { orderMap, isHidden, toggleHidden, move, reset } = useMenuPreferences(user?.role, allowedIds);
+  const { orderMap, isHidden, toggleHidden, moveTo, reset } =
+    useMenuPreferences(user?.role, allowedIds);
 
   const editable = [...allowed].sort(
     (a, b) => (orderMap.get(a.to) ?? 99) - (orderMap.get(b.to) ?? 99)
@@ -85,40 +87,53 @@ export default function AppLayout() {
           {editMenu && (
             <div className="mb-2 rounded-xl border border-slate-700 bg-slate-800/80 p-2 space-y-1">
               <p className="px-1 text-[11px] text-slate-400">Ẩn/hiện · Sắp xếp</p>
-              {editable.map((item, index) => {
+              {editable.map((item) => {
                 const hidden = isHidden(item.to);
                 return (
                   <div
                     key={item.to}
-                    className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm text-slate-200 hover:bg-slate-700/60"
+                    draggable
+                    onDragStart={(event) => {
+                      setDraggedMenuId(item.to);
+                      event.dataTransfer.effectAllowed = 'move';
+                      event.dataTransfer.setData('text/plain', item.to);
+                    }}
+                    onDragOver={(event) => {
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = 'move';
+                    }}
+                    onDrop={(event) => {
+                      event.preventDefault();
+
+                      const draggedId =
+                        event.dataTransfer.getData('text/plain') || draggedMenuId;
+
+                      if (draggedId && draggedId !== item.to) {
+                        moveTo(draggedId, item.to);
+                      }
+
+                      setDraggedMenuId(null);
+                    }}
+                    onDragEnd={() => setDraggedMenuId(null)}
+                    className={clsx(
+                      'flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm text-slate-200 hover:bg-slate-700/60 transition',
+                      draggedMenuId === item.to && 'opacity-40'
+                    )}
                   >
+                    {/* Biểu tượng kéo thả và tên menu */}
                     <span className="flex-1 min-w-0 truncate flex items-center gap-2 opacity-90">
+                      <GripVertical
+                        size={16}
+                        className="shrink-0 cursor-grab active:cursor-grabbing text-slate-500"
+                      />
                       {item.icon}
                       {item.label}
                     </span>
+
+                    {/* Ẩn hoặc hiện menu */}
                     <button
                       type="button"
-                      className="p-1 rounded hover:bg-slate-600 text-slate-400 disabled:opacity-30 disabled:cursor-not-allowed"
-                      title="Lên"
-                      aria-label={`Đưa ${item.label} lên`}
-                      disabled={index === 0}
-                      onClick={() => move(item.to, 'up')}
-                    >
-                      <ChevronUp size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className="p-1 rounded hover:bg-slate-600 text-slate-400 disabled:opacity-30 disabled:cursor-not-allowed"
-                      title="Xuống"
-                      aria-label={`Đưa ${item.label} xuống`}
-                      disabled={index === editable.length - 1}
-                      onClick={() => move(item.to, 'down')}
-                    >
-                      <ChevronDown size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      className="p-1 rounded hover:bg-slate-600 text-slate-400"
+                      className="shrink-0 p-1 rounded hover:bg-slate-600 text-slate-400"
                       title={hidden ? 'Hiện' : 'Ẩn'}
                       aria-label={`${hidden ? 'Hiện' : 'Ẩn'} ${item.label}`}
                       onClick={() => toggleHidden(item.to)}

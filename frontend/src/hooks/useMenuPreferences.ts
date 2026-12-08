@@ -64,14 +64,19 @@ export function useMenuPreferences(role: string | undefined, menuIds: readonly s
     );
   }, []);
 
-  const move = useCallback((id: string, direction: 'up' | 'down') => {
+  const moveTo = useCallback((id: string, targetId: string) => {
     setPrefs((previous) => {
-      const currentIndex = previous.findIndex((pref) => pref.id === id);
-      if (currentIndex < 0) return previous;
-      const targetIndex = direction === 'up' ? currentIndex - 1 : currentIndex + 1;
-      if (targetIndex < 0 || targetIndex >= previous.length) return previous;
+      const fromIndex = previous.findIndex((pref) => pref.id === id);
+      const toIndex = previous.findIndex((pref) => pref.id === targetId);
+
+      if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) {
+        return previous;
+      }
+
       const next = [...previous];
-      [next[currentIndex], next[targetIndex]] = [next[targetIndex], next[currentIndex]];
+      const [movedItem] = next.splice(fromIndex, 1);
+      next.splice(toIndex, 0, movedItem);
+
       return next;
     });
   }, []);
@@ -80,5 +85,5 @@ export function useMenuPreferences(role: string | undefined, menuIds: readonly s
     setPrefs(menuIds.map((id) => ({ id, hidden: false })));
   }, [idsKey]);
 
-  return { orderMap, isHidden, toggleHidden, move, reset };
+  return { orderMap, isHidden, toggleHidden, moveTo, reset };
 }
