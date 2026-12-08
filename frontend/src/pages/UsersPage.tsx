@@ -1,13 +1,14 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { api, getErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/authStore';
-import type { User, UserRole } from '../types';
+import type { User, UserRole, ServiceCenter, TechnicianPerformance } from '../types';
 import { Plus, Pencil, Trash2, Search, Users, Eye } from 'lucide-react';
 import { format } from 'date-fns';
 import { Button, Alert, Modal, Select, DetailGrid, DetailItem } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
+import UserAvatar from '../components/UserAvatar';
+import { getCenters } from '../api/lists';
 import { SortHeader } from '../components/SortHeader';
-import { TableColumnSettings } from '../components/TableColumnSettings';
 
 function mapUser(d: any): User {
   return {
@@ -21,6 +22,9 @@ function mapUser(d: any): User {
     role: d.role ?? d.Role,
     isActive: d.isActive ?? d.IsActive,
     createdAt: d.createdAt ?? d.CreatedAt,
+    avatarUrl: d.avatarUrl ?? d.AvatarUrl,
+    serviceCenterId: d.serviceCenterId ?? d.ServiceCenterId,
+    serviceCenterName: d.serviceCenterName ?? d.ServiceCenterName,
   };
 }
 
@@ -44,6 +48,7 @@ const emptyForm = {
   gender: '',
   role: 'Customer' as UserRole,
   isActive: true,
+  serviceCenterId: 0,
 };
 
 export default function UsersPage() {
@@ -55,6 +60,15 @@ export default function UsersPage() {
   const [error, setError] = useState('');
   const [keyword, setKeyword] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
+  const [centerFilter, setCenterFilter] = useState('');
+  const [centers, setCenters] = useState<ServiceCenter[]>([]);
+  const [performance, setPerformance] = useState<TechnicianPerformance[]>([]);
+  useEffect(() => {
+    if (!canManage) return;
+    Promise.all([getCenters(), api.get<TechnicianPerformance[]>('/api/users/technicians/performance')])
+      .then(([c, p]) => { setCenters(c); setPerformance(p.data); })
+      .catch(e => setError(getErrorMessage(e)));
+  }, [canManage]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [totalPages, setTotalPages] = useState(1);
@@ -80,6 +94,7 @@ export default function UsersPage() {
             pageSize: size,
             keyword: keyword.trim() || undefined,
             role: roleFilter || undefined,
+            serviceCenterId: centerFilter === '' ? undefined : Number(centerFilter),
             sortBy,
             sortDir,
           },
@@ -97,18 +112,18 @@ export default function UsersPage() {
         setLoading(false);
       }
     },
-    [canManage, keyword, roleFilter, page, pageSize, sortBy, sortDir]
+    [canManage, keyword, roleFilter, centerFilter, page, pageSize, sortBy, sortDir]
   );
 
   useEffect(() => {
     load(1, pageSize);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roleFilter]);
+  }, [roleFilter, centerFilter]);
 
   useEffect(() => {
     load(page, pageSize);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pageSize, sortBy, sortDir, roleFilter]);
+  }, [page, pageSize, sortBy, sortDir, roleFilter, centerFilter]);
 
   const searchNow = () => {
     setPage(1);
@@ -141,6 +156,7 @@ export default function UsersPage() {
       gender: u.gender || '',
       role: u.role,
       isActive: u.isActive,
+      serviceCenterId: u.serviceCenterId ?? 0,
     });
     setModal(true);
   };
@@ -161,6 +177,7 @@ export default function UsersPage() {
           gender: form.gender || null,
           role: form.role,
           isActive: form.isActive,
+          serviceCenterId: form.role === 'Customer' ? null : form.serviceCenterId || null,
           newPassword: form.password.trim() || null,
         });
       } else {
@@ -179,10 +196,12 @@ export default function UsersPage() {
           gender: form.gender || null,
           role: form.role,
           isActive: form.isActive,
+          serviceCenterId: form.role === 'Customer' ? null : form.serviceCenterId || null,
         });
       }
       setModal(false);
       await load(page, pageSize);
+      setPerformance((await api.get<TechnicianPerformance[]>('/api/users/technicians/performance')).data);
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -200,6 +219,7 @@ export default function UsersPage() {
     try {
       await api.delete(`/api/users/${u.id}`);
       await load(page, pageSize);
+      setPerformance((await api.get<TechnicianPerformance[]>('/api/users/technicians/performance')).data);
     } catch (err) {
       setError(getErrorMessage(err));
     }
@@ -261,6 +281,10 @@ export default function UsersPage() {
               ]}
             />
           </div>
+          <div className="w-full sm:w-56 shrink-0">
+            <Select label="Cơ sở" value={centerFilter} onValueChange={value => { setCenterFilter(value); setPage(1); }}
+              options={[{value: '', label: 'Tất cả cơ sở'}, {value: '0', label: 'Chưa phân cơ sở'}, ...centers.map(c => ({value: c.id, label: c.name}))]} />
+          </div>
           <div className="shrink-0">
             <Button variant="secondary" className="w-full sm:w-auto" onClick={searchNow} disabled={loading}>
               {loading ? 'Đang tải…' : 'Tìm kiếm'}
@@ -289,6 +313,8 @@ export default function UsersPage() {
               <SortHeader label="Email" column="email" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <th>SĐT</th>
               <SortHeader label="Vai trò" column="role" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <th>Cơ sở</th>
+              <th>Đánh giá KT</th>
               <th>Trạng thái</th>
               <SortHeader label="Ngày tạo" column="createdAt" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <th className="text-right">Thao tác</th>
@@ -297,12 +323,14 @@ export default function UsersPage() {
           <tbody>
             {items.map((u) => (
               <tr key={u.id}>
-                <td className="font-medium">{u.fullName}</td>
+                <td><div className="flex items-center gap-2 font-medium"><UserAvatar url={u.avatarUrl} name={u.fullName} />{u.fullName}</div></td>
                 <td>{u.email}</td>
                 <td>{u.phone || '—'}</td>
                 <td>
                   <span className={roleBadge[u.role] || 'badge-neutral'}>{u.role}</span>
                 </td>
+                <td>{u.serviceCenterName || (u.role === 'Customer' || u.role === 'Admin' ? '—' : 'Chưa phân cơ sở')}</td>
+                <td>{u.role === 'Technician' ? (() => { const p = performance.find(t => t.id === u.id); return p ? <div className="text-xs"><b>{p.averageRating == null ? 'Chưa có sao' : `${p.averageRating.toFixed(1)}/5 ★`}</b><br />{p.ratingCount} lượt · {p.openJobs} việc mở</div> : '—'; })() : '—'}</td>
                 <td>
                   <span className={u.isActive ? 'badge-success' : 'badge-neutral'}>
                     {u.isActive ? 'Active' : 'Inactive'}
@@ -333,7 +361,7 @@ export default function UsersPage() {
             ))}
             {items.length === 0 && !loading && (
               <tr>
-                <td colSpan={7} className="text-center text-slate-400 py-10">
+                <td colSpan={9} className="text-center text-slate-400 py-10">
                   Không có dữ liệu (kiểm tra seed Development hoặc quyền Admin/Manager)
                 </td>
               </tr>
@@ -445,10 +473,16 @@ export default function UsersPage() {
               <label className="label">Vai trò</label>
               <Select
                 value={form.role}
-                onValueChange={(value) => setForm({ ...form, role: value as UserRole })}
+                onValueChange={(value) => setForm({ ...form, role: value as UserRole, serviceCenterId: value === 'Customer' ? 0 : form.serviceCenterId })}
                 options={roles.map((role) => ({ value: role, label: role }))}
               />
             </div>
+            {form.role !== 'Customer' && <Select label="Cơ sở làm việc" value={form.serviceCenterId}
+              placeholder={form.role === 'Admin' ? 'Toàn hệ thống' : '-- Chọn cơ sở --'}
+              required={form.role !== 'Admin' && centers.length > 0}
+              onValueChange={value => setForm({...form, serviceCenterId: +value})}
+              options={centers.map(c => ({value: c.id, label: c.name}))} />}
+            {error && <Alert type="error">{error}</Alert>}
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
@@ -467,7 +501,8 @@ export default function UsersPage() {
       >
           {detail && (
             <DetailGrid>
-              <DetailItem label="Họ tên">{detail.fullName}</DetailItem>
+              <DetailItem label="Họ tên"><div className="flex items-center gap-2"><UserAvatar url={detail.avatarUrl} name={detail.fullName} className="h-16 w-16" />{detail.fullName}</div></DetailItem>
+              <DetailItem label="Cơ sở">{detail.serviceCenterName || '—'}</DetailItem>
               <DetailItem label="Email">{detail.email}</DetailItem>
               <DetailItem label="Số điện thoại">{detail.phone || '—'}</DetailItem>
               <DetailItem label="Vai trò">{detail.role}</DetailItem>

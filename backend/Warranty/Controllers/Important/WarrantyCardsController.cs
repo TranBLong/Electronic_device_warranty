@@ -26,6 +26,7 @@ public sealed class WarrantyCardsController(
         var cards = dbContext.WarrantyCards.AsNoTracking()
             .Include(card => card.Product)
             .Include(card => card.Customer)
+            .Where(card => !card.Product.IsRepairOnly)
             .AsQueryable();
 
         if (User.IsInRole(nameof(UserRole.Customer)))
@@ -90,11 +91,10 @@ public sealed class WarrantyCardsController(
         var items = await cards
             .Skip(query.Skip)
             .Take(query.Take)
-            .Select(card => WarrantyCardMapping.ToResponse(card))
             .ToListAsync(cancellationToken);
 
         return Ok(PagedResult<WarrantyCardResponse>.Create(
-            items, query.PageNumber, query.Take, total));
+            items.Select(WarrantyCardMapping.ToResponse).ToList(), query.PageNumber, query.Take, total));
     }
 
     /// <summary>Gets a warranty card by ID.</summary>
@@ -107,7 +107,7 @@ public sealed class WarrantyCardsController(
             .Include(candidate => candidate.Product)
             .Include(candidate => candidate.Customer)
             .SingleOrDefaultAsync(
-                candidate => candidate.Id == id,
+                candidate => candidate.Id == id && !candidate.Product.IsRepairOnly,
                 cancellationToken);
 
         if (card is null)
@@ -156,6 +156,7 @@ public sealed class WarrantyCardsController(
 
         var cards = dbContext.WarrantyCards.AsNoTracking()
             .Include(card => card.Product)
+            .Where(card => !card.Product.IsRepairOnly)
             .AsQueryable();
 
         // Khách hàng chỉ được tra cứu thẻ thuộc tài khoản của mình.
@@ -253,7 +254,7 @@ public sealed class WarrantyCardsController(
         CancellationToken cancellationToken)
     {
         var card = await dbContext.WarrantyCards
-            .SingleOrDefaultAsync(c => c.Id == id, cancellationToken);
+            .SingleOrDefaultAsync(c => c.Id == id && !c.Product.IsRepairOnly, cancellationToken);
 
         if (card is null)
             return NotFound();
@@ -262,10 +263,9 @@ public sealed class WarrantyCardsController(
                 r => r.WarrantyCardId == id,
                 cancellationToken))
         {
-            // Soft: void instead of hard delete when referenced.
-            card.Status = WarrantyStatus.Voided;
-
-            await dbContext.SaveChangesAsync(cancellationToken);
+            var result = await warrantyCardService.UpdateAsync(id,
+                new UpdateWarrantyCardRequest { Status = WarrantyStatus.Voided }, cancellationToken);
+            if (!result.IsSuccess) return ServiceError<WarrantyCardResponse>(result).Result!;
 
             return Ok(new
             {

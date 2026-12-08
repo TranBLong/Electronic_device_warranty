@@ -6,7 +6,6 @@ import { Eye, Plus, Pencil, Trash2 } from 'lucide-react';
 import { Button, Input, Alert, Modal, PageHeader, EmptyState, DetailGrid, DetailItem } from '../components/ui';
 import { SortHeader } from '../components/SortHeader';
 import { Pagination, parsePaged } from '../components/Pagination';
-import { TableColumnSettings } from '../components/TableColumnSettings';
 
 function map(d: any): ServiceCenter {
   return {

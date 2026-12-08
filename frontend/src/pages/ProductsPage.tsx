@@ -7,7 +7,6 @@ import { format } from 'date-fns';
 import { Button, Input, Alert, Modal, EmptyState, Select, DetailGrid, DetailItem } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
 import { SortHeader } from '../components/SortHeader';
-import { TableColumnSettings } from '../components/TableColumnSettings';
 
 function mapProduct(d: any): Product {
   return {

@@ -25,7 +25,7 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
             return Unauthorized();
         }
 
-        var user = await dbContext.Users.AsNoTracking().SingleAsync(candidate => candidate.Id == userId, cancellationToken);
+        var user = await dbContext.Users.AsNoTracking().Include(u => u.ServiceCenter).SingleAsync(candidate => candidate.Id == userId, cancellationToken);
         return Ok(ToResponse(user));
     }
 
@@ -40,7 +40,7 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
             return Unauthorized();
         }
 
-        var user = await dbContext.Users.SingleAsync(candidate => candidate.Id == userId, cancellationToken);
+        var user = await dbContext.Users.Include(u => u.ServiceCenter).SingleAsync(candidate => candidate.Id == userId, cancellationToken);
         user.FullName = request.FullName.Trim();
         user.Email = NormalizeEmail(request.Email);
         user.Phone = request.Phone?.Trim();
@@ -69,16 +69,16 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
             return Unauthorized();
         }
 
-        var user = await dbContext.Users.SingleAsync(candidate => candidate.Id == userId, cancellationToken);
+        var user = await dbContext.Users.Include(u => u.ServiceCenter).SingleAsync(candidate => candidate.Id == userId, cancellationToken);
         if (user.Role == UserRole.Technician &&
             await dbContext.RepairRequests.AnyAsync(
                 repair => repair.TechnicianId == userId &&
-                          repair.Status == RepairRequestStatus.InProgress,
+                          (repair.Status == RepairRequestStatus.Received || repair.Status == RepairRequestStatus.InProgress),
                 cancellationToken))
         {
             return Conflict(new ProblemDetails
             {
-                Title = "You still have InProgress repair requests. Ask a manager to reassign those requests before deactivating your account."
+                Title = "You still have open repair requests. Ask a manager to reassign those requests before deactivating your account."
             });
         }
 
@@ -103,7 +103,7 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
     [HttpGet("customers")]
     public async Task<ActionResult<IReadOnlyList<UserResponse>>> GetCustomers(CancellationToken cancellationToken)
     {
-        var users = await dbContext.Users.AsNoTracking()
+        var users = await dbContext.Users.AsNoTracking().Include(u => u.ServiceCenter)
             .Where(user => user.Role == UserRole.Customer && user.IsActive)
             .OrderBy(user => user.FullName)
             .ToListAsync(cancellationToken);
@@ -115,7 +115,7 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
     [HttpGet("technicians")]
     public async Task<ActionResult<IReadOnlyList<UserResponse>>> GetTechnicians(CancellationToken cancellationToken)
     {
-        var users = await dbContext.Users.AsNoTracking()
+        var users = await dbContext.Users.AsNoTracking().Include(u => u.ServiceCenter)
             .Where(user => user.Role == UserRole.Technician && user.IsActive)
             .OrderBy(user => user.FullName)
             .ToListAsync(cancellationToken);
@@ -128,9 +128,12 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
     public async Task<ActionResult<PagedResult<UserResponse>>> GetAll(
         [FromQuery] QueryParameters query,
         [FromQuery] string? role,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [FromQuery] int? serviceCenterId = null)
     {
-        var q = dbContext.Users.AsNoTracking().AsQueryable();
+        var q = dbContext.Users.AsNoTracking().Include(u => u.ServiceCenter).AsQueryable();
+        if (serviceCenterId.HasValue)
+            q = q.Where(u => serviceCenterId.Value == 0 ? u.ServiceCenterId == null : u.ServiceCenterId == serviceCenterId.Value);
         if (query.NormalizedKeyword is { } term)
         {
             q = q.Where(u =>
@@ -164,7 +167,7 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
     [HttpGet("{id:int}")]
     public async Task<ActionResult<UserResponse>> GetById(int id, CancellationToken cancellationToken)
     {
-        var user = await dbContext.Users.AsNoTracking()
+        var user = await dbContext.Users.AsNoTracking().Include(u => u.ServiceCenter)
             .SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
         return user is null ? NotFound() : Ok(ToResponse(user));
     }
@@ -186,6 +189,9 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
             return BadRequest(new ProblemDetails { Title = "Role is invalid." });
         }
 
+        if (!await IsValidCenterAsync(request.Role.Value, request.ServiceCenterId, cancellationToken))
+            return BadRequest(new ProblemDetails { Title = "Chọn cơ sở đang hoạt động cho nhân viên; khách hàng không thuộc cơ sở." });
+
         var email = NormalizeEmail(request.Email);
         if (await dbContext.Users.AnyAsync(user => user.Email == email, cancellationToken))
         {
@@ -202,6 +208,7 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
             DateOfBirth = request.DateOfBirth,
             Gender = request.Gender,
             Role = request.Role.Value,
+            ServiceCenterId = request.ServiceCenterId,
             IsActive = request.IsActive
         };
 
@@ -243,6 +250,9 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
             return BadRequest(new ProblemDetails { Title = "Password cannot exceed 72 UTF-8 bytes." });
         }
 
+        if (!await IsValidCenterAsync(request.Role.Value, request.ServiceCenterId, cancellationToken))
+            return BadRequest(new ProblemDetails { Title = "Chọn cơ sở đang hoạt động cho nhân viên; khách hàng không thuộc cơ sở." });
+
         var email = NormalizeEmail(request.Email);
         if (await dbContext.Users.AnyAsync(candidate => candidate.Id != id && candidate.Email == email, cancellationToken))
         {
@@ -251,23 +261,22 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
 
         var isDeactivatingTechnician =
             user.Role == UserRole.Technician &&
-            (request.Role.Value != UserRole.Technician || !request.IsActive);
-
+            (request.Role.Value != UserRole.Technician || !request.IsActive || user.ServiceCenterId != request.ServiceCenterId);
         if (isDeactivatingTechnician &&
             await dbContext.RepairRequests.AnyAsync(
                 repair => repair.TechnicianId == user.Id &&
-                          repair.Status == RepairRequestStatus.InProgress,
+                          (repair.Status == RepairRequestStatus.Received || repair.Status == RepairRequestStatus.InProgress),
                 cancellationToken))
         {
             return Conflict(new ProblemDetails
             {
-                Title = "This technician still has InProgress repair requests. Reassign those requests before deactivating or changing the technician role."
+                Title = "This technician still has open repair requests. Reassign those requests before deactivating or changing the technician role."
             });
         }
 
         if (User.TryGetUserId(out var actorId) && actorId == user.Id)
         {
-            if (request.Role.Value != user.Role)
+            if (request.Role!.Value != user.Role)
             {
                 return Conflict(new ProblemDetails { Title = "You cannot change your own role." });
             }
@@ -278,8 +287,7 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
             }
         }
 
-        var willBeActiveAdmin = request.Role.Value == UserRole.Admin && request.IsActive;
-
+        var willBeActiveAdmin = request.Role!.Value == UserRole.Admin && request.IsActive;
         if (user.Role == UserRole.Admin &&
             user.IsActive &&
             !willBeActiveAdmin &&
@@ -296,6 +304,7 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
         user.DateOfBirth = request.DateOfBirth;
         user.Gender = request.Gender;
         user.Role = request.Role.Value;
+        user.ServiceCenterId = request.ServiceCenterId;
         user.IsActive = request.IsActive;
         if (!string.IsNullOrWhiteSpace(request.NewPassword))
         {
@@ -331,21 +340,21 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
             return NotFound();
         }
 
-        if (User.TryGetUserId(out var actorId) && actorId == id)
-        {
-            return Conflict(new ProblemDetails { Title = "You cannot deactivate your own account." });
-        }
-
         if (user.Role == UserRole.Technician &&
             await dbContext.RepairRequests.AnyAsync(
                 repair => repair.TechnicianId == id &&
-                          repair.Status == RepairRequestStatus.InProgress,
+                          (repair.Status == RepairRequestStatus.Received || repair.Status == RepairRequestStatus.InProgress),
                 cancellationToken))
         {
             return Conflict(new ProblemDetails
             {
-                Title = "This technician still has InProgress repair requests. Reassign those requests before deactivating the account."
+                Title = "This technician still has open repair requests. Reassign those requests before deactivating the account."
             });
+        }
+
+        if (User.TryGetUserId(out var actorId) && actorId == id)
+        {
+            return Conflict(new ProblemDetails { Title = "You cannot deactivate your own account." });
         }
 
         if (user.Role == UserRole.Admin &&
@@ -360,6 +369,21 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
         await dbContext.SaveChangesAsync(cancellationToken);
         return NoContent();
     }
+
+    private async Task<bool> IsValidCenterAsync(UserRole role, int? centerId, CancellationToken ct)
+    {
+        if (role == UserRole.Customer) return centerId is null;
+        if (centerId.HasValue)
+            return await dbContext.ServiceCenters.AnyAsync(c => c.Id == centerId && c.IsActive, ct);
+        if (role == UserRole.Admin) return true;
+        return !await dbContext.ServiceCenters.AnyAsync(c => c.IsActive, ct);
+    }
+
+    [Authorize(Policy = Policies.Staff)]
+    [HttpGet("technicians/performance")]
+    public async Task<ActionResult<IReadOnlyList<TechnicianPerformanceResponse>>> GetTechnicianPerformance(
+        CancellationToken ct, [FromQuery] int? serviceCenterId = null)
+        => Ok(await TechnicianPerformanceService.GetAsync(dbContext, serviceCenterId, ct));
 
     private async Task RevokeRefreshTokensAsync(int userId, CancellationToken cancellationToken)
     {
@@ -432,7 +456,8 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
 
     /// <summary>Uploads the current user's avatar.</summary>
     [HttpPost("me/avatar")]
-    [RequestSizeLimit(10 * 1024 * 1024)]
+    [Consumes("multipart/form-data")]
+    [RequestSizeLimit(11 * 1024 * 1024)]
     public async Task<ActionResult<UserResponse>> UploadMyAvatar(
         IFormFile file,
         [FromServices] UserAvatarService avatarService,
@@ -443,7 +468,7 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
         if (file is null || file.Length == 0)
             return BadRequest(new ProblemDetails { Title = "No file uploaded." });
 
-        var user = await dbContext.Users.SingleOrDefaultAsync(
+        var user = await dbContext.Users.Include(u => u.ServiceCenter).SingleOrDefaultAsync(
             candidate => candidate.Id == userId, cancellationToken);
         if (user is null)
             return NotFound();
@@ -453,7 +478,8 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
             var oldAvatarPath = user.AvatarPath;
             var relativePath = await avatarService.SaveAsync(userId, file, cancellationToken);
             user.AvatarPath = relativePath;
-            await dbContext.SaveChangesAsync(cancellationToken);
+            try { await dbContext.SaveChangesAsync(cancellationToken); }
+            catch { avatarService.DeleteIfExists(relativePath); throw; }
             avatarService.DeleteIfExists(oldAvatarPath);
             return Ok(ToResponse(user));
         }
@@ -472,14 +498,15 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
         if (!User.TryGetUserId(out var userId))
             return Unauthorized();
 
-        var user = await dbContext.Users.SingleOrDefaultAsync(
+        var user = await dbContext.Users.Include(u => u.ServiceCenter).SingleOrDefaultAsync(
             candidate => candidate.Id == userId, cancellationToken);
         if (user is null)
             return NotFound();
 
-        avatarService.DeleteIfExists(user.AvatarPath);
+        var oldAvatarPath = user.AvatarPath;
         user.AvatarPath = null;
         await dbContext.SaveChangesAsync(cancellationToken);
+        avatarService.DeleteIfExists(oldAvatarPath);
         return Ok(ToResponse(user));
     }
 
@@ -494,7 +521,9 @@ public sealed class UsersController(AppDbContext dbContext) : ControllerBase
         user.Role,
         user.IsActive,
         user.CreatedAt,
-        ResolveAvatarUrl(user.AvatarPath));
+        ResolveAvatarUrl(user.AvatarPath),
+        user.ServiceCenterId,
+        user.ServiceCenter?.Name);
 
     private string ResolveAvatarUrl(string? avatarPath)
     {

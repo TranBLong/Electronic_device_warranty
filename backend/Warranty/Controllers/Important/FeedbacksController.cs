@@ -17,38 +17,28 @@ namespace Warranty.Controllers;
 public sealed class FeedbacksController(AppDbContext db) : ControllerBase
 {
     [HttpGet]
-    [Authorize(Policy = Policies.AdminOrManager)]
+    [Authorize(Roles = "Admin,Manager,Customer,Technician")]
     public async Task<ActionResult<PagedResult<FeedbackResponse>>> GetAll(
         [FromQuery] QueryParameters query,
         CancellationToken ct)
     {
         var feedbackQuery = db.Feedbacks
             .AsNoTracking()
-            .Include(f => f.Customer);
+            .Include(f => f.Customer)
+            .Include(f => f.RepairRequest).ThenInclude(r => r.Technician)
+            .AsQueryable();
+        if (User.IsInRole(Roles.Customer) || User.IsInRole(Roles.Technician))
+        {
+            if (!User.TryGetUserId(out var uid)) return Unauthorized();
+            feedbackQuery = User.IsInRole(Roles.Customer)
+                ? feedbackQuery.Where(f => f.CustomerId == uid)
+                : feedbackQuery.Where(f => f.RepairRequest.TechnicianId == uid);
+        }
 
         var totalCount = await feedbackQuery.CountAsync(ct);
 
-        var sortedQuery = (query.SortBy?.ToLowerInvariant()) switch
-        {
-            "repairrequestid" => query.IsDescending
-                ? feedbackQuery.OrderByDescending(f => f.RepairRequestId)
-                : feedbackQuery.OrderBy(f => f.RepairRequestId),
-            "customername" => query.IsDescending
-                ? feedbackQuery.OrderByDescending(f => f.Customer.FullName)
-                : feedbackQuery.OrderBy(f => f.Customer.FullName),
-            "rating" => query.IsDescending
-                ? feedbackQuery.OrderByDescending(f => f.Rating)
-                : feedbackQuery.OrderBy(f => f.Rating),
-            "comment" => query.IsDescending
-                ? feedbackQuery.OrderByDescending(f => f.Comment)
-                : feedbackQuery.OrderBy(f => f.Comment),
-            _ => query.IsDescending
-                ? feedbackQuery.OrderByDescending(f => f.CreatedAt)
-                : feedbackQuery.OrderBy(f => f.CreatedAt)
-        };
-
-        var items = await sortedQuery
-            .ThenByDescending(f => f.Id)
+        var items = await feedbackQuery
+            .OrderByDescending(f => f.CreatedAt)
             .Skip(query.Skip)
             .Take(query.Take)
             .Select(f => new FeedbackResponse(
@@ -58,7 +48,9 @@ public sealed class FeedbacksController(AppDbContext db) : ControllerBase
                 f.Customer.FullName,
                 f.Rating,
                 f.Comment,
-                f.CreatedAt))
+                f.CreatedAt,
+                f.RepairRequest.TechnicianId,
+                f.RepairRequest.Technician == null ? null : f.RepairRequest.Technician.FullName))
             .ToListAsync(ct);
 
         return Ok(PagedResult<FeedbackResponse>.Create(
@@ -106,6 +98,7 @@ public sealed class FeedbacksController(AppDbContext db) : ControllerBase
         var feedback = await db.Feedbacks
             .AsNoTracking()
             .Include(f => f.Customer)
+            .Include(f => f.RepairRequest).ThenInclude(r => r.Technician)
             .SingleOrDefaultAsync(
                 f => f.RepairRequestId == repairRequestId, ct);
 
@@ -131,7 +124,7 @@ public sealed class FeedbacksController(AppDbContext db) : ControllerBase
             });
 
         var rr = await db.RepairRequests
-            .Include(r => r.WarrantyCard)
+            .Include(r => r.WarrantyCard).Include(r => r.Technician)
             .SingleOrDefaultAsync(
                 r => r.Id == req.RepairRequestId, ct);
 
@@ -201,7 +194,7 @@ public sealed class FeedbacksController(AppDbContext db) : ControllerBase
                 me.FullName,
                 feedback.Rating,
                 feedback.Comment,
-                feedback.CreatedAt));
+                feedback.CreatedAt, rr.TechnicianId, rr.Technician?.FullName));
     }
 
     private static FeedbackResponse ToResponse(Feedback feedback) =>
@@ -212,7 +205,7 @@ public sealed class FeedbacksController(AppDbContext db) : ControllerBase
             feedback.Customer.FullName,
             feedback.Rating,
             feedback.Comment,
-            feedback.CreatedAt);
+            feedback.CreatedAt, feedback.RepairRequest.TechnicianId, feedback.RepairRequest.Technician?.FullName);
 }
 
 public sealed class CreateFeedbackRequest
@@ -234,4 +227,6 @@ public sealed record FeedbackResponse(
     string CustomerName,
     int Rating,
     string? Comment,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    int? TechnicianId = null,
+    string? TechnicianName = null);

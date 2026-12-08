@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { getRepairRequests } from '../api/lists';
+import type { RepairRequest } from '../types';
 import { api, getErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import type { DashboardSummary } from '../types';
@@ -20,6 +23,10 @@ export default function DashboardPage() {
   const { user, hasRole } = useAuthStore();
   const [summary, setSummary] = useState<DashboardSummary | null>(null);
   const [error, setError] = useState('');
+  const [tasks, setTasks] = useState<RepairRequest[]>([]);
+  useEffect(() => { if(user?.id) getRepairRequests().then(setTasks).catch(err => setError(getErrorMessage(err))); }, [user?.id]);
+  const openTasks = tasks.filter(r => ['Received','InProgress'].includes(r.status));
+  const visibleTasks = openTasks.slice(0, 8);
 
   useEffect(() => {
     if (!hasRole('Admin', 'Manager')) return;
@@ -61,6 +68,10 @@ export default function DashboardPage() {
         </div>
       )}
 
+      <div className="card p-5">
+        <div className="flex justify-between gap-2 items-center mb-4"><h3 className="font-semibold">{user?.role === 'Customer' ? 'Yêu cầu đang xử lý' : user?.role === 'Technician' ? 'Nhiệm vụ được giao' : 'Nhiệm vụ đang chờ / đang thực hiện'} ({openTasks.length})</h3><Link to="/repair-requests" className="text-sm text-blue-600">Xem tất cả</Link></div>
+        {visibleTasks.length === 0 ? <p className="text-sm text-slate-500">Không có nhiệm vụ đang mở.</p> : <div className="divide-y">{visibleTasks.map(r => <div key={r.id} className="py-3 text-sm flex justify-between gap-3"><div><p className="font-medium">#{r.id} — {r.productName || 'Thiết bị'}</p><p className="text-slate-500">{r.description} · {r.serviceCenterName || 'Chưa xác định cơ sở'}</p></div><span className="text-blue-700 whitespace-nowrap">{r.status === 'Received' ? (r.technicianId ? 'Đã phân công' : 'Chờ phân công') : 'Đang sửa'}</span></div>)}</div>}
+      </div>
       {!hasRole('Admin', 'Manager') && (
         <div className="card p-6">
           <h3 className="font-semibold text-slate-800 mb-2">Hướng dẫn nhanh</h3>

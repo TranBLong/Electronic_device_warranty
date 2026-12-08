@@ -371,17 +371,7 @@ public static partial class DatabaseSeeder
 
         dbContext.Notifications.AddRange(notifications);
 
-        // ---------- Attachments ----------
-        var attachments = new[]
-        {
-            new RepairRequestAttachment { RepairRequestId = rrBattery.Id, UploadedById = receptionist.Id, FileName = "battery-health-report.png", FilePath = $"uploads/repair-requests/{rrBattery.Id}/battery-health-report.png", ContentType = "image/png", FileSize = 245_760, UploadedAt = Utc(2025, 01, 20, 08, 42) },
-            new RepairRequestAttachment { RepairRequestId = rrTouch.Id, UploadedById = receptionist.Id, FileName = "cracked-screen-front.jpg", FilePath = $"uploads/repair-requests/{rrTouch.Id}/cracked-screen-front.jpg", ContentType = "image/jpeg", FileSize = 1_482_310, UploadedAt = Utc(2025, 02, 02, 10, 05) },
-            new RepairRequestAttachment { RepairRequestId = rrTouch.Id, UploadedById = technician.Id, FileName = "diagnostic-report.pdf", FilePath = $"uploads/repair-requests/{rrTouch.Id}/diagnostic-report.pdf", ContentType = "application/pdf", FileSize = 312_448, UploadedAt = Utc(2025, 02, 05, 09, 10) },
-            new RepairRequestAttachment { RepairRequestId = rrPort.Id, UploadedById = customer.Id, FileName = "charging-port-closeup.jpg", FilePath = $"uploads/repair-requests/{rrPort.Id}/charging-port-closeup.jpg", ContentType = "image/jpeg", FileSize = 986_112, UploadedAt = Utc(2024, 07, 05, 14, 15) },
-            new RepairRequestAttachment { RepairRequestId = rrFlicker.Id, UploadedById = customer.Id, FileName = "monitor-flicker.mp4", FilePath = $"uploads/repair-requests/{rrFlicker.Id}/monitor-flicker.mp4", ContentType = "video/mp4", FileSize = 12_582_912, UploadedAt = Utc(2025, 04, 12, 11, 50) }
-        };
-
-        dbContext.RepairRequestAttachments.AddRange(attachments);
+        // No attachment metadata is seeded without a physical file.
 
         // ---------- Feedbacks (chỉ cho phiếu đã Completed/Returned, mỗi phiếu 1 đánh giá) ----------
         var feedbacks = new[]

@@ -52,11 +52,10 @@ public sealed class InvoicesController(AppDbContext db) : ControllerBase
         var items = await q
             .Skip(query.Skip)
             .Take(query.Take)
-            .Select(i => ToResponse(i))
             .ToListAsync(ct);
 
         return Ok(PagedResult<InvoiceResponse>.Create(
-            items,
+            items.Select(ToResponse).ToList(),
             query.PageNumber,
             query.Take,
             total
@@ -109,25 +108,21 @@ public sealed class InvoicesController(AppDbContext db) : ControllerBase
     [HttpGet("my")]
     [Authorize(Roles = Roles.Customer)]
     public async Task<ActionResult<IReadOnlyList<InvoiceResponse>>> GetMy(
-        [FromQuery] QueryParameters query,
         CancellationToken ct)
     {
         if (!User.TryGetUserId(out var uid))
             return Unauthorized();
 
-        var q = db.Invoices
+        var items = await db.Invoices
             .AsNoTracking()
             .Include(i => i.Payments)
             .Include(i => i.RepairRequest)
-                .ThenInclude(r => r.WarrantyCard)
-                .ThenInclude(w => w.Customer)
-            .Where(i => i.RepairRequest.WarrantyCard.CustomerId == uid);
-
-        var items = await ApplySorting(q, query)
-            .Select(i => ToResponse(i))
+                .ThenInclude(r => r.WarrantyCard).ThenInclude(w => w.Customer)
+            .Where(i => i.RepairRequest.WarrantyCard.CustomerId == uid)
+            .OrderByDescending(i => i.IssuedAt)
             .ToListAsync(ct);
 
-        return Ok(items);
+        return Ok(items.Select(ToResponse).ToList());
     }
 
     /// <summary>Creates an invoice for a repair request.</summary>
@@ -246,35 +241,6 @@ public sealed class InvoicesController(AppDbContext db) : ControllerBase
                 Title = "Repair request was changed while creating the invoice. Reload and try again."
             });
         }
-    }
-
-    private static IQueryable<Invoice> ApplySorting(
-        IQueryable<Invoice> q,
-        QueryParameters query)
-    {
-        var desc = query.IsDescending;
-
-        return (query.SortBy?.ToLowerInvariant()) switch
-        {
-            "invoicenumber" => desc
-                ? q.OrderByDescending(i => i.InvoiceNumber)
-                : q.OrderBy(i => i.InvoiceNumber),
-            "repairrequestid" => desc
-                ? q.OrderByDescending(i => i.RepairRequestId)
-                : q.OrderBy(i => i.RepairRequestId),
-            "customername" => desc
-                ? q.OrderByDescending(i => i.RepairRequest.WarrantyCard.Customer.FullName)
-                : q.OrderBy(i => i.RepairRequest.WarrantyCard.Customer.FullName),
-            "totalamount" => desc
-                ? q.OrderByDescending(i => i.TotalAmount)
-                : q.OrderBy(i => i.TotalAmount),
-            "status" => desc
-                ? q.OrderByDescending(i => i.Status)
-                : q.OrderBy(i => i.Status),
-            _ => desc
-                ? q.OrderByDescending(i => i.IssuedAt)
-                : q.OrderBy(i => i.IssuedAt)
-        };
     }
 
     private static InvoiceResponse ToResponse(Invoice i) => new(

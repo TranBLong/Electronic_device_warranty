@@ -1,3 +1,4 @@
+import UserAvatar from '../components/UserAvatar';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Package, Shield, Wrench, Users, Boxes, Tags, User, LogOut, Menu, X, Bell, Building2,
@@ -17,7 +18,7 @@ const navItems: { to: string; label: string; icon: React.ReactNode; roles?: User
   { to: '/repair-requests', label: 'Sửa chữa', icon: <Wrench size={18} /> },
   { to: '/invoices', label: 'Hóa đơn', icon: <Receipt size={18} />, roles: ['Admin', 'Manager', 'Receptionist', 'Customer'] },
   { to: '/notifications', label: 'Thông báo', icon: <Bell size={18} /> },
-  { to: '/feedbacks', label: 'Đánh giá', icon: <MessageSquare size={18} />, roles: ['Admin', 'Manager', 'Customer'] },
+  { to: '/feedbacks', label: 'Đánh giá', icon: <MessageSquare size={18} />, roles: ['Admin', 'Manager', 'Customer', 'Technician'] },
   { to: '/parts', label: 'Linh kiện', icon: <Boxes size={18} />, roles: ['Admin', 'Manager', 'Technician', 'Receptionist'] },
   { to: '/categories', label: 'Danh mục', icon: <Tags size={18} />, roles: ['Admin', 'Manager'] },
   { to: '/service-centers', label: 'Trung tâm BH', icon: <Building2 size={18} />, roles: ['Admin', 'Manager', 'Receptionist'] },
@@ -160,17 +161,7 @@ export default function AppLayout() {
 
         <div className="mt-auto shrink-0 p-4 border-t border-slate-800">
           <div className="flex items-center gap-3 mb-3">
-            {user?.avatarUrl ? (
-              <img
-                src={user.avatarUrl}
-                alt="Ảnh đại diện"
-                className="w-9 h-9 rounded-full object-cover border border-slate-700"
-              />
-            ) : (
-              <div className="w-9 h-9 rounded-full bg-gradient-to-br from-blue-500 to-violet-500 flex items-center justify-center text-sm font-bold">
-                {user?.fullName?.charAt(0)?.toUpperCase() || 'U'}
-              </div>
-            )}
+            <UserAvatar url={user?.avatarUrl} name={user?.fullName} className="w-9 h-9 border border-slate-700" />
             <div className="flex-1 min-w-0">
               <div className="text-sm font-medium truncate">{user?.fullName}</div>
               <span className={clsx('mt-0.5', roleBadge[user?.role || ''] || 'badge-neutral')}>{user?.role}</span>

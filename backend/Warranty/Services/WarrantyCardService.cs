@@ -26,7 +26,7 @@ public sealed class WarrantyCardService(AppDbContext dbContext) : IWarrantyCardS
                 "Warranty start date cannot be in the future.");
 
         var product = await dbContext.Products.SingleOrDefaultAsync(
-            candidate => candidate.Id == request.ProductId,
+            candidate => candidate.Id == request.ProductId && !candidate.IsRepairOnly,
             cancellationToken);
 
         if (product is null)
@@ -96,7 +96,7 @@ public sealed class WarrantyCardService(AppDbContext dbContext) : IWarrantyCardS
             .Include(candidate => candidate.Product)
             .Include(candidate => candidate.Customer)
             .SingleOrDefaultAsync(
-                candidate => candidate.Id == warrantyCardId,
+                candidate => candidate.Id == warrantyCardId && !candidate.Product.IsRepairOnly,
                 cancellationToken);
 
         if (card is null)

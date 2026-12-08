@@ -17,80 +17,86 @@ public sealed class RepairRequestService(AppDbContext dbContext)
         bool isReceptionist,
         CancellationToken cancellationToken)
     {
-        var warrantyCard = await dbContext.WarrantyCards
-            .Include(card => card.Product)
-            .Include(card => card.Customer)
-            .SingleOrDefaultAsync(
-                card => card.Id == request.WarrantyCardId,
-                cancellationToken);
+        if (string.IsNullOrWhiteSpace(request.Description))
+            return Failure<RepairRequestResponse>(ServiceErrorCode.Invalid, "Nhập nội dung sửa chữa.");
 
-        if (warrantyCard is null)
+        var sourceCount = (request.WarrantyCardId > 0 ? 1 : 0)
+            + (request.CatalogProductId.HasValue ? 1 : 0)
+            + (!string.IsNullOrWhiteSpace(request.ProductName) ? 1 : 0);
+        if (sourceCount != 1)
+            return Failure<RepairRequestResponse>(ServiceErrorCode.Invalid, "Chọn đúng một cách nhập thiết bị.");
+
+        var actor = await dbContext.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == actorId, cancellationToken);
+        var centerId = request.ServiceCenterId ?? (isCustomer ? null : actor?.ServiceCenterId);
+        var center = centerId.HasValue
+            ? await dbContext.ServiceCenters.SingleOrDefaultAsync(c => c.Id == centerId && c.IsActive, cancellationToken)
+            : null;
+        if (centerId.HasValue && center is null)
+            return Failure<RepairRequestResponse>(ServiceErrorCode.Invalid, "Cơ sở không tồn tại hoặc đã ngừng hoạt động.");
+        if (centerId is null && await dbContext.ServiceCenters.AnyAsync(c => c.IsActive, cancellationToken))
+            return Failure<RepairRequestResponse>(ServiceErrorCode.Invalid, "Vui lòng chọn cơ sở tiếp nhận.");
+
+        WarrantyCard warrantyCard;
+        var repairOnly = request.WarrantyCardId == 0;
+        if (!repairOnly)
         {
-            return Failure<RepairRequestResponse>(
-                ServiceErrorCode.Invalid,
-                "Warranty card was not found.");
+            var card = await dbContext.WarrantyCards.Include(c => c.Product).Include(c => c.Customer)
+                .SingleOrDefaultAsync(c => c.Id == request.WarrantyCardId && !c.Product.IsRepairOnly, cancellationToken);
+            if (card is null)
+                return Failure<RepairRequestResponse>(ServiceErrorCode.Invalid, "Warranty card was not found.");
+            if (isCustomer && card.CustomerId != actorId)
+                return Failure<RepairRequestResponse>(ServiceErrorCode.Forbidden, "Customer does not own this warranty card.");
+            if (card.Status != WarrantyStatus.Active || card.EndDate.Date < DateTime.UtcNow.Date)
+                return Failure<RepairRequestResponse>(ServiceErrorCode.Invalid, "Repair requests require an active, unexpired warranty.");
+            if (await dbContext.RepairRequests.AnyAsync(r => r.WarrantyCardId == card.Id &&
+                    r.Status != RepairRequestStatus.Returned && r.Status != RepairRequestStatus.Cancelled, cancellationToken))
+                return Failure<RepairRequestResponse>(ServiceErrorCode.Conflict, "This warranty card already has an open repair request.");
+            warrantyCard = card;
         }
-
-        if (isCustomer && warrantyCard.CustomerId != actorId)
+        else
         {
-            return Failure<RepairRequestResponse>(
-                ServiceErrorCode.Forbidden,
-                "Customer does not own this warranty card.");
-        }
-
-        if (isCustomer && request.ServiceCenterId is null)
-        {
-            return Failure<RepairRequestResponse>(
-                ServiceErrorCode.Invalid,
-                "Please select a service center before submitting the repair request.");
-        }
-
-        ServiceCenter? serviceCenter = null;
-        if (request.ServiceCenterId is int serviceCenterId)
-        {
-            serviceCenter = await dbContext.ServiceCenters.SingleOrDefaultAsync(
-                center => center.Id == serviceCenterId && center.IsActive,
-                cancellationToken);
-
-            if (serviceCenter is null)
+            var customerId = isCustomer ? actorId : request.CustomerId;
+            if (isCustomer && request.CustomerId.HasValue && request.CustomerId.Value != actorId)
+                return Failure<RepairRequestResponse>(ServiceErrorCode.Forbidden, "Không thể tạo yêu cầu cho khách hàng khác.");
+            var customer = await dbContext.Users.SingleOrDefaultAsync(u => u.Id == customerId && u.Role == UserRole.Customer && u.IsActive, cancellationToken);
+            if (customer is null)
+                return Failure<RepairRequestResponse>(ServiceErrorCode.Invalid, "Chọn khách hàng đang hoạt động.");
+            Product? template = null;
+            if (request.CatalogProductId.HasValue)
             {
-                return Failure<RepairRequestResponse>(
-                    ServiceErrorCode.Invalid,
-                    "The selected service center does not exist or is inactive.");
+                template = await dbContext.Products.AsNoTracking().SingleOrDefaultAsync(p => p.Id == request.CatalogProductId && !p.IsRepairOnly, cancellationToken);
+                if (template is null)
+                    return Failure<RepairRequestResponse>(ServiceErrorCode.Invalid, "Sản phẩm mẫu không tồn tại.");
             }
-        }
-
-        if (warrantyCard.Status != WarrantyStatus.Active ||
-            warrantyCard.EndDate.Date < DateTime.UtcNow.Date)
-        {
-            return Failure<RepairRequestResponse>(
-                ServiceErrorCode.Invalid,
-                "Repair requests require an active, unexpired warranty.");
-        }
-
-        // Một thẻ chỉ được có một phiếu chưa kết thúc tại cùng một thời điểm.
-        // Completed vẫn được xem là đang mở cho đến khi thiết bị được trả khách.
-        var hasOpenRepairRequest = await dbContext.RepairRequests.AnyAsync(
-            candidate =>
-                candidate.WarrantyCardId == warrantyCard.Id &&
-                candidate.Status != RepairRequestStatus.Returned &&
-                candidate.Status != RepairRequestStatus.Cancelled,
-            cancellationToken);
-
-        if (hasOpenRepairRequest)
-        {
-            return Failure<RepairRequestResponse>(
-                ServiceErrorCode.Conflict,
-                "This warranty card already has an open repair request.");
+            var today = DateTime.UtcNow.Date;
+            warrantyCard = new WarrantyCard
+            {
+                Product = new Product
+                {
+                    Name = template?.Name ?? request.ProductName!.Trim(),
+                    Brand = template?.Brand ?? "Khách cung cấp",
+                    Model = template?.Model ?? "Chưa xác định",
+                    CategoryId = template?.CategoryId,
+                    SerialNumber = $"REPAIR-{Guid.NewGuid():N}".ToUpperInvariant(),
+                    WarrantyMonths = 0,
+                    IsRepairOnly = true
+                },
+                Customer = customer,
+                CustomerId = customer.Id,
+                StartDate = today,
+                EndDate = today,
+                Status = WarrantyStatus.Voided
+            };
         }
 
         var repairRequest = new RepairRequest
         {
-            WarrantyCardId = warrantyCard.Id,
-            ServiceCenterId = serviceCenter?.Id,
-            ServiceCenter = serviceCenter,
+            WarrantyCard = warrantyCard,
+            ServiceCenterId = centerId,
+            ServiceCenter = center,
             ReceptionistId = isReceptionist ? actorId : null,
             Description = request.Description.Trim(),
+            IsChargeable = repairOnly,
             Status = RepairRequestStatus.Received
         };
 
@@ -150,6 +156,15 @@ public sealed class RepairRequestService(AppDbContext dbContext)
                 "An active Technician account is required.");
         }
 
+        if (!technician.ServiceCenterId.HasValue && await dbContext.ServiceCenters.AnyAsync(c => c.IsActive, cancellationToken))
+            return Failure<RepairRequestResponse>(ServiceErrorCode.Invalid, "Kỹ thuật viên chưa được gán cơ sở.");
+        if (repairRequest.ServiceCenterId.HasValue && technician.ServiceCenterId != repairRequest.ServiceCenterId)
+            return Failure<RepairRequestResponse>(ServiceErrorCode.Invalid, "Kỹ thuật viên không thuộc cơ sở tiếp nhận.");
+        if (technician.ServiceCenterId.HasValue && !await dbContext.ServiceCenters.AnyAsync(c => c.Id == technician.ServiceCenterId && c.IsActive, cancellationToken))
+            return Failure<RepairRequestResponse>(ServiceErrorCode.Invalid, "Cơ sở của kỹ thuật viên đã ngừng hoạt động.");
+        repairRequest.ServiceCenterId ??= technician.ServiceCenterId;
+        repairRequest.ServiceCenter = repairRequest.ServiceCenterId.HasValue
+            ? await dbContext.ServiceCenters.FindAsync(new object[] { repairRequest.ServiceCenterId.Value }, cancellationToken) : null;
         repairRequest.TechnicianId = technician.Id;
         repairRequest.Technician = technician;
         repairRequest.UpdatedAt = DateTime.UtcNow;
@@ -341,6 +356,9 @@ public sealed class RepairRequestService(AppDbContext dbContext)
         if (repairRequest.Status != RepairRequestStatus.Completed)
             return Failure<RepairRequestResponse>(ServiceErrorCode.Invalid,
                 "Only Completed repair requests can be reopened.");
+        if (await dbContext.Feedbacks.AnyAsync(f => f.RepairRequestId == repairRequestId, cancellationToken))
+            return Conflict<RepairRequestResponse>("Phiếu đã được đánh giá; không thể mở lại và đổi người được đánh giá.");
+
         if (await dbContext.Invoices.AnyAsync(
             invoice => invoice.RepairRequestId == repairRequestId, cancellationToken))
             return Failure<RepairRequestResponse>(ServiceErrorCode.Conflict,
@@ -609,6 +627,9 @@ public sealed class RepairRequestService(AppDbContext dbContext)
             var repairRequest = await dbContext.RepairRequests
                 .Include(request => request.WarrantyCard)
                     .ThenInclude(card => card.Customer)
+                .Include(r => r.WarrantyCard).ThenInclude(c => c.Product)
+                .Include(r => r.ServiceCenter)
+                .Include(r => r.Feedback).Include(r => r.Invoice)
                 .Include(request => request.Technician)
                 .Include(request => request.StatusHistory)
                 .Include(request => request.Parts)
@@ -715,6 +736,9 @@ public sealed class RepairRequestService(AppDbContext dbContext)
         return query
             .Include(request => request.WarrantyCard)
                 .ThenInclude(card => card.Customer)
+                .Include(r => r.WarrantyCard).ThenInclude(c => c.Product)
+                .Include(r => r.ServiceCenter)
+                .Include(r => r.Feedback).Include(r => r.Invoice)
             .Include(request => request.Technician)
             .Include(request => request.StatusHistory
                 .OrderBy(history => history.ChangedAt));
@@ -758,6 +782,12 @@ internal static class RepairRequestMapping
                 history.ChangedBy,
                 history.ChangedAt))
             .ToList(),
+        request.WarrantyCard.Product?.Name,
         request.ServiceCenterId,
-        request.ServiceCenter == null ? null : request.ServiceCenter.Name);
+        request.ServiceCenter?.Name,
+        request.WarrantyCard.Product?.IsRepairOnly ?? false,
+        request.IsChargeable,
+        request.LaborCost,
+        request.Feedback is not null,
+        request.Invoice is not null);
 }

@@ -181,6 +181,10 @@ public sealed class ServiceCentersController(AppDbContext dbContext) : Controlle
         if (center is null)
             return NotFound();
 
+        if (await dbContext.Users.AnyAsync(u => u.ServiceCenterId == id && u.IsActive, cancellationToken)
+            || await dbContext.RepairRequests.AnyAsync(r => r.ServiceCenterId == id &&
+                (r.Status == Warranty.Enums.RepairRequestStatus.Received || r.Status == Warranty.Enums.RepairRequestStatus.InProgress), cancellationToken))
+            return Conflict(new ProblemDetails { Title = "Cơ sở còn nhân viên hoặc yêu cầu đang xử lý." });
         center.IsActive = false;
         await dbContext.SaveChangesAsync(cancellationToken);
 

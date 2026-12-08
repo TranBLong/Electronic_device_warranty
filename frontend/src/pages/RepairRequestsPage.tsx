@@ -1,13 +1,14 @@
 import { ChangeEvent, DragEvent, FormEvent, useEffect, useState } from 'react';
 import { api, getErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/authStore';
-import type { RepairRequest, WarrantyCard, User, RepairRequestStatus, RepairPartLine, Part, RepairRequestAttachment, ServiceCenter } from '../types';
+import type { RepairRequest, WarrantyCard, User, Product, ServiceCenter, TechnicianPerformance, RepairRequestStatus, RepairPartLine, Part, RepairRequestAttachment } from '../types';
 import { Download, ImagePlus, Plus, Pencil, Trash2, Eye } from 'lucide-react';
 import { format } from 'date-fns';
 import { Button, Alert, PageHeader, EmptyState, Select, TextArea, Input, Modal, DetailGrid, DetailItem } from '../components/ui';
 import { SortHeader } from '../components/SortHeader';
 import { Pagination, parsePaged } from '../components/Pagination';
-import { TableColumnSettings } from '../components/TableColumnSettings';
+import { getCenters, getProducts, getCustomers } from '../api/lists';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 
 function mapReq(d: any): RepairRequest {
   return {
@@ -21,6 +22,14 @@ function mapReq(d: any): RepairRequest {
     technicianId: d.technicianId ?? d.TechnicianId,
     technicianName: d.technicianName ?? d.TechnicianName,
     description: d.description ?? d.Description,
+    productName: d.productName ?? d.ProductName,
+    serviceCenterId: d.serviceCenterId ?? d.ServiceCenterId,
+    serviceCenterName: d.serviceCenterName ?? d.ServiceCenterName,
+    isRepairOnly: d.isRepairOnly ?? d.IsRepairOnly ?? false,
+    isChargeable: d.isChargeable ?? d.IsChargeable ?? false,
+    laborCost: d.laborCost ?? d.LaborCost ?? 0,
+    hasFeedback: d.hasFeedback ?? d.HasFeedback ?? false,
+    hasInvoice: d.hasInvoice ?? d.HasInvoice ?? false,
     status: d.status ?? d.Status,
     createdAt: d.createdAt ?? d.CreatedAt,
     updatedAt: d.updatedAt ?? d.UpdatedAt,
@@ -42,10 +51,14 @@ const statusColor: Record<string, string> = {
   Cancelled: 'badge-danger',
 };
 
+const statusLabel: Record<RepairRequestStatus, string> = { Received: 'Tiếp nhận', InProgress: 'Đang sửa', Completed: 'Hoàn tất', Returned: 'Đã trả máy', Cancelled: 'Đã hủy' };
 const statuses: RepairRequestStatus[] = ['Received', 'InProgress', 'Completed', 'Returned', 'Cancelled'];
 
 export default function RepairRequestsPage() {
   const { hasRole, user } = useAuthStore();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+  const isCustomer = hasRole('Customer');
   const canCreate = hasRole('Admin', 'Manager', 'Receptionist', 'Customer');
   const canAssign = hasRole('Admin', 'Manager', 'Receptionist');
   const canEdit = hasRole('Admin', 'Manager', 'Receptionist');
@@ -53,11 +66,20 @@ export default function RepairRequestsPage() {
   const isCustomer = hasRole('Customer');
   const [items, setItems] = useState<RepairRequest[]>([]);
   const [cards, setCards] = useState<WarrantyCard[]>([]);
-  const [serviceCenters, setServiceCenters] = useState<ServiceCenter[]>([]);
-  const [technicians, setTechnicians] = useState<User[]>([]);
+  const [technicians, setTechnicians] = useState<TechnicianPerformance[]>([]);
+  const [centers, setCenters] = useState<ServiceCenter[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [customers, setCustomers] = useState<User[]>([]);
+  const [centerFilter, setCenterFilter] = useState('');
+  const [mode, setMode] = useState<'warranty' | 'catalog' | 'manual'>('warranty');
+  const [saving, setSaving] = useState(false);
+  const [optionsLoading, setOptionsLoading] = useState(false);
+  const [candidatesLoading, setCandidatesLoading] = useState(false);
+  const [success, setSuccess] = useState('');
+  const [billing, setBilling] = useState<{id: number; isChargeable: boolean; laborCost: number} | null>(null);
   const [error, setError] = useState('');
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ warrantyCardId: 0, serviceCenterId: 0, description: '' });
+  const [form, setForm] = useState({ warrantyCardId: 0, catalogProductId: 0, productName: '', description: '', customerId: 0, serviceCenterId: 0 });
   const [assignId, setAssignId] = useState<number | null>(null);
   const [techId, setTechId] = useState(0);
   const [editId, setEditId] = useState<number | null>(null);
@@ -98,6 +120,7 @@ export default function RepairRequestsPage() {
         id: d.id ?? d.Id,
         productId: d.productId ?? d.ProductId,
         customerId: d.customerId ?? d.CustomerId,
+        customerName: d.customerName ?? d.CustomerName,
         status: d.status ?? d.Status,
         startDate: d.startDate ?? d.StartDate,
         endDate: d.endDate ?? d.EndDate,
@@ -109,21 +132,6 @@ export default function RepairRequestsPage() {
       cardPage += 1;
     } while (cardPage <= cardTotalPages);
     setCards(allCards);
-  };
-
-  const loadServiceCenters = async () => {
-    const { data } = await api.get('/api/service-centers', {
-      params: { pageNumber: 1, pageSize: 100, sortBy: 'name', sortDir: 'asc' },
-    });
-    const parsed = parsePaged(data, (d: any): ServiceCenter => ({
-      id: d.id ?? d.Id,
-      name: d.name ?? d.Name,
-      address: d.address ?? d.Address,
-      phone: d.phone ?? d.Phone,
-      isActive: d.isActive ?? d.IsActive,
-      createdAt: d.createdAt ?? d.CreatedAt,
-    }));
-    setServiceCenters(parsed.items.filter((center) => center.isActive));
   };
 
   const loadAllParts = async () => {
@@ -148,7 +156,7 @@ export default function RepairRequestsPage() {
       partTotalPages = parsed.totalPages;
       partPage += 1;
     } while (partPage <= partTotalPages);
-    setAllParts(allParts);
+    setAllParts(allParts.filter(p => p.isActive && p.stockQuantity > 0));
   };
 
   const load = async (p = page, size = pageSize) => {
@@ -160,6 +168,7 @@ export default function RepairRequestsPage() {
             pageSize: size,
             keyword: appliedKeyword || undefined,
             status: statusFilter || undefined,
+            serviceCenterId: centerFilter ? Number(centerFilter) : undefined,
             sortBy,
             sortDir,
           },
@@ -171,20 +180,6 @@ export default function RepairRequestsPage() {
       setPageSize(parsed.pageSize);
       setTotalPages(parsed.totalPages);
       setTotalCount(parsed.totalCount);
-      await loadAllCards();
-      if (canAssign) {
-        try {
-          const techRes = await api.get('/api/users/technicians');
-          setTechnicians(parsePaged(techRes.data, (d: any) => ({
-              id: d.id ?? d.Id,
-              fullName: d.fullName ?? d.FullName,
-              email: d.email ?? d.Email,
-              role: d.role ?? d.Role,
-              isActive: d.isActive ?? d.IsActive,
-              createdAt: d.createdAt ?? d.CreatedAt,
-            })).items);
-        } catch { /* ignore */ }
-      }
       setError('');
     } catch (err) {
       setError(getErrorMessage(err));
@@ -193,7 +188,41 @@ export default function RepairRequestsPage() {
 
   useEffect(() => {
     load(page, pageSize);
-  }, [page, pageSize, sortBy, sortDir, appliedKeyword, statusFilter]);
+  }, [page, pageSize, sortBy, sortDir, appliedKeyword, statusFilter, centerFilter]);
+
+  useEffect(() => { getCenters().then(setCenters).catch(e => setError(getErrorMessage(e))); }, []);
+  useEffect(() => {
+    if (!showForm) return;
+    let active = true;
+    setOptionsLoading(true);
+    Promise.all([loadAllCards(), getProducts(), getCenters(), isCustomer ? Promise.resolve([] as User[]) : getCustomers()])
+      .then(([, p, c, users]) => {
+        if (!active) return;
+        setProducts(p); setCenters(c); setCustomers(users);
+        setForm(f => ({...f, serviceCenterId: f.serviceCenterId || user?.serviceCenterId || 0}));
+      }).catch(e => { if (active) setError(getErrorMessage(e)); })
+      .finally(() => { if (active) setOptionsLoading(false); });
+    return () => { active = false; };
+  }, [showForm, isCustomer, user?.serviceCenterId]);
+  useEffect(() => {
+    if (!canCreate || searchParams.get('create') !== '1') return;
+    const card = Number(searchParams.get('card') || 0);
+    setMode(card ? 'warranty' : isCustomer ? 'manual' : 'warranty');
+    setForm({ warrantyCardId: card, catalogProductId: 0, productName: '', description: '', customerId: 0, serviceCenterId: user?.serviceCenterId || 0 });
+    setShowForm(true);
+    setSearchParams({}, {replace: true});
+  }, [searchParams, canCreate, isCustomer, setSearchParams, user?.serviceCenterId]);
+  useEffect(() => {
+    setTechnicians([]); setTechId(0);
+    if (assignId == null) return;
+    let active = true;
+    setCandidatesLoading(true);
+    api.get<TechnicianPerformance[]>(`/api/repair-requests/${assignId}/technician-candidates`)
+      .then(({data}) => { if (active) {setTechnicians(data); setTechId(data[0]?.id || 0);} })
+      .catch(e => { if (active) setError(getErrorMessage(e)); })
+      .finally(() => { if (active) setCandidatesLoading(false); });
+    return () => { active = false; };
+  }, [assignId]);
 
   useEffect(() => {
     let active = true;
@@ -218,12 +247,14 @@ export default function RepairRequestsPage() {
           fileSize: item.fileSize ?? item.FileSize,
           uploadedAt: item.uploadedAt ?? item.UploadedAt,
           uploadedById: item.uploadedById ?? item.UploadedById,
+          isAvailable: item.isAvailable ?? item.IsAvailable ?? true,
         }));
         if (!active) return;
         setAttachments(list);
 
         const imageUrls = await Promise.all(
-          list.filter((attachment) => attachment.contentType.startsWith('image/')).map(async (attachment) => {
+          list.filter((attachment) => attachment.isAvailable && attachment.contentType.startsWith('image/')).map(async (attachment) => {
+            try {
             const response = await api.get(
               `/api/repair-requests/${attachmentRequestId}/attachments/${attachment.id}/download`,
               { responseType: 'blob' }
@@ -235,6 +266,7 @@ export default function RepairRequestsPage() {
             }
             objectUrls.push(url);
             return [attachment.id, url] as const;
+            } catch { return [attachment.id, ''] as const; }
           })
         );
         if (!active) return;
@@ -268,24 +300,33 @@ export default function RepairRequestsPage() {
 
   const onCreate = async (e: FormEvent) => {
     e.preventDefault();
-    setError('');
+    setError(''); setSuccess('');
+    if (centers.length && !form.serviceCenterId) { setError('Vui lòng chọn cơ sở tiếp nhận.'); return; }
+    if ((mode === 'warranty' && !form.warrantyCardId) || (mode === 'catalog' && !form.catalogProductId) || (mode === 'manual' && !form.productName.trim()) || !form.description.trim()) {
+      setError('Chọn hoặc nhập thiết bị và nội dung sửa chữa.'); return;
+    }
+    if (!isCustomer && mode !== 'warranty' && !form.customerId) { setError('Vui lòng chọn khách hàng.'); return; }
+    setSaving(true);
     try {
-      await api.post('/api/repair-requests', {
-        warrantyCardId: form.warrantyCardId,
+      const {data} = await api.post<RepairRequest>('/api/repair-requests', {
+        warrantyCardId: mode === 'warranty' ? form.warrantyCardId : 0,
+        catalogProductId: mode === 'catalog' ? form.catalogProductId : null,
+        productName: mode === 'manual' ? form.productName.trim() : null,
+        customerId: !isCustomer && mode !== 'warranty' ? form.customerId : null,
         serviceCenterId: form.serviceCenterId || null,
-        description: form.description,
+        description: form.description.trim(),
       });
       setShowForm(false);
-      setForm({ warrantyCardId: 0, serviceCenterId: 0, description: '' });
-      await load();
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
+      setSuccess(`Đã tạo yêu cầu #${data.id}. Bạn có thể bổ sung ảnh hoặc tệp đính kèm ngay.`);
+      setPage(1); await load(1);
+      setAttachmentRequestId(data.id);
+    } catch (err) { setError(getErrorMessage(err)); }
+    finally { setSaving(false); }
   };
 
   const onAssign = async () => {
     if (!assignId || !techId) return;
-    setError('');
+    setError(''); setSaving(true);
     try {
       await api.put(`/api/repair-requests/${assignId}/technician`, { technicianId: techId });
       setAssignId(null);
@@ -293,7 +334,7 @@ export default function RepairRequestsPage() {
       await load();
     } catch (err) {
       setError(getErrorMessage(err));
-    }
+    } finally { setSaving(false); }
   };
 
   const onStatus = async (id: number, status: RepairRequestStatus) => {
@@ -346,6 +387,7 @@ export default function RepairRequestsPage() {
 
   const uploadAttachments = async (files: File[]) => {
     if (attachmentRequestId === null || files.length === 0) return;
+    if (files.length > 10 || files.some(f => f.size > 10 * 1024 * 1024)) { setAttachmentError('Tối đa 10 tệp/lần, mỗi tệp 10 MB.'); return; }
     setAttachmentError('');
     setAttachmentUploading(true);
     try {
@@ -404,12 +446,13 @@ export default function RepairRequestsPage() {
 
   const openParts = async (id: number) => {
     setPartsFor(id);
+    setPartLines([]);
     setError('');
     try {
       const [lines] = await Promise.all([
         api.get(`/api/repair-requests/${id}/parts`),
       ]);
-      await loadAllParts();
+      if (canStatus) await loadAllParts();
       setPartLines((Array.isArray(lines.data) ? lines.data : []).map((d: any) => ({
         id: d.id ?? d.Id,
         partId: d.partId ?? d.PartId,
@@ -446,10 +489,34 @@ export default function RepairRequestsPage() {
     }
   };
 
-  const canChangeStatus = (r: RepairRequest) => {
-    if (hasRole('Admin', 'Manager')) return true;
-    if (hasRole('Technician') && Number(r.technicianId) === Number(user?.id)) return true;
-    return false;
+  const isOpen = (r: RepairRequest) => r.status === 'Received' || r.status === 'InProgress';
+  const partsRequest = items.find(r => r.id === partsFor);
+  const canEditParts = canStatus && !!partsRequest && isOpen(partsRequest);
+  const nextStatus = (r: RepairRequest): RepairRequestStatus | null => {
+    const manager = hasRole('Admin', 'Manager');
+    const assignedTech = hasRole('Technician') && r.technicianId === user?.id;
+    if ((manager || assignedTech) && r.status === 'Received' && r.technicianId) return 'InProgress';
+    if ((manager || assignedTech) && r.status === 'InProgress') return 'Completed';
+    if ((manager || hasRole('Receptionist')) && r.status === 'Completed') return 'Returned';
+    return null;
+  };
+  const openCreate = () => {
+    setError('');
+    setForm({ warrantyCardId: 0, catalogProductId: 0, productName: '', description: '', customerId: 0, serviceCenterId: user?.serviceCenterId || 0 });
+    setMode(isCustomer ? 'manual' : 'warranty'); setShowForm(true);
+  };
+  const saveBilling = async (event: FormEvent) => {
+    event.preventDefault(); if (!billing) return;
+    setError(''); setSaving(true);
+    try { await api.put(`/api/repair-requests/${billing.id}/billing`, { isChargeable: billing.isChargeable, laborCost: billing.isChargeable ? billing.laborCost : 0 }); setBilling(null); await load(); }
+    catch(e) { setError(getErrorMessage(e)); } finally { setSaving(false); }
+  };
+  const reopen = async (r: RepairRequest) => {
+    const reason = prompt('Lý do mở lại yêu cầu (ít nhất 5 ký tự):');
+    if (reason === null) return;
+    if (reason.trim().length < 5 || reason.length > 1000) { setError('Lý do cần từ 5 đến 1000 ký tự.'); return; }
+    try { await api.post(`/api/repair-requests/${r.id}/reopen`, {reason: reason.trim()}); await load(); }
+    catch(e) { setError(getErrorMessage(e)); }
   };
 
   const openCreate = () => {
@@ -467,6 +534,7 @@ export default function RepairRequestsPage() {
       />
 
       {error && <Alert type="error">{error}</Alert>}
+      {success && <Alert type="success">{success}</Alert>}
 
       <Modal
         open={showForm}
@@ -475,36 +543,35 @@ export default function RepairRequestsPage() {
         footer={
           <>
             <Button type="button" variant="secondary" onClick={() => setShowForm(false)}>Hủy</Button>
-            <Button type="submit" form="repair-request-form">Lưu</Button>
+            <Button type="submit" form="repair-request-form" loading={saving} disabled={optionsLoading}>Gửi yêu cầu</Button>
           </>
         }
       >
         {error && <div className="mb-3"><Alert type="error">{error}</Alert></div>}
         <form id="repair-request-form" onSubmit={onCreate} className="space-y-3">
-          <Select
-            label="Phiếu bảo hành"
-            value={form.warrantyCardId}
-            onValueChange={(value) => setForm({ ...form, warrantyCardId: +value })}
-            placeholder="-- Chọn --"
-            options={cards.filter((c) => c.status === 'Active').map((c) => ({
-              value: c.id,
-              label: `#${c.id} — ${c.productName || `SP #${c.productId}`}`,
-            }))}
-            required
-          />
-          <Select
-            label="Trung tâm bảo hành"
-            value={form.serviceCenterId}
-            onValueChange={(value) => setForm({ ...form, serviceCenterId: +value })}
-            placeholder="-- Chọn trung tâm bảo hành --"
-            options={serviceCenters.map((center) => ({
-              value: center.id,
-              label: `${center.name} — ${center.address}`,
-            }))}
-            required={isCustomer}
-          />
-          <TextArea label="Mô tả sự cố" value={form.description}
-            onChange={(e) => setForm({ ...form, description: e.target.value })} required />
+          {optionsLoading && <p className="text-sm text-slate-500">Đang tải danh mục…</p>}
+          <Select label="Loại yêu cầu" value={mode} onValueChange={v => setMode(v as typeof mode)} options={[
+            {value:'warranty', label:'Bảo hành - chọn sản phẩm từ phiếu của khách'},
+            {value:'catalog', label:'Sửa ngoài bảo hành - chọn sản phẩm mẫu'},
+            {value:'manual', label:'Sửa ngoài bảo hành - tự nhập tên thiết bị'},
+          ]} />
+          {mode === 'warranty' && <Select label="Sản phẩm có phiếu bảo hành" value={form.warrantyCardId}
+            onValueChange={value => setForm({...form, warrantyCardId: +value})} placeholder="-- Chọn phiếu còn hiệu lực --"
+            options={cards.filter(c => c.status === 'Active' && new Date(c.endDate) >= new Date(new Date().toISOString().slice(0,10))).map(c => ({value: c.id, label: `#${c.id} — ${c.productName || `SP #${c.productId}`} · ${c.productSerial || ''}${!isCustomer && c.customerName ? ` · ${c.customerName}` : ''}`}))} required />}
+          {mode === 'catalog' && <Select label="Sản phẩm mẫu" value={form.catalogProductId}
+            placeholder="Tìm sản phẩm" onValueChange={v => setForm({...form, catalogProductId: +v})}
+            options={products.map(p => ({value: p.id, label: `${p.name} — ${p.brand} ${p.model}`}))} required />}
+          {mode === 'manual' && <Input label="Tên sản phẩm / thiết bị sửa chữa" value={form.productName} maxLength={200}
+            placeholder="VD: Laptop Asus VivoBook, điện thoại bị vỡ màn hình…" onChange={e => setForm({...form, productName: e.target.value})} required />}
+          {mode !== 'warranty' && <p className="text-xs text-amber-700">Đây là yêu cầu sửa ngoài bảo hành; hệ thống không cấp phiếu bảo hành mới. Cơ sở sẽ xác định chi phí sau khi tiếp nhận.</p>}
+          {!isCustomer && mode !== 'warranty' && <Select label="Khách hàng" value={form.customerId} onValueChange={v => setForm({...form, customerId: +v})}
+            options={customers.map(c => ({value: c.id, label: `${c.fullName} (${c.email})`}))} placeholder="-- Chọn khách hàng --" required />}
+          <Select label="Cơ sở tiếp nhận" value={form.serviceCenterId} onValueChange={v => setForm({...form, serviceCenterId: +v})}
+            options={centers.map(c => ({value:c.id, label:`${c.name} — ${c.address}`}))} placeholder="-- Chọn cơ sở --" required={centers.length > 0} />
+          <TextArea label="Nội dung sửa chữa / mô tả sự cố" value={form.description} maxLength={4000}
+            placeholder="Mô tả lỗi, thời điểm xuất hiện, yêu cầu kiểm tra hoặc thay linh kiện…"
+            onChange={e => setForm({...form, description: e.target.value})} required />
+          <p className="text-xs text-slate-500">Sau khi tạo yêu cầu, có thể tải ảnh lỗi và PDF lên ngay.</p>
         </form>
       </Modal>
 
@@ -521,33 +588,36 @@ export default function RepairRequestsPage() {
               setAssignId(null);
               setTechId(0);
             }}>Hủy</Button>
-            <Button onClick={onAssign}>Lưu</Button>
+            <Button onClick={onAssign} loading={saving} disabled={!techId || candidatesLoading}>Xác nhận phân công</Button>
           </>
         }
       >
         {error && <div className="mb-3"><Alert type="error">{error}</Alert></div>}
-        <Select
-          label="Kỹ thuật viên"
-          value={techId}
-          onValueChange={(value) => setTechId(+value)}
-          placeholder="-- Chọn --"
-          options={technicians.map((t) => ({ value: t.id, label: t.fullName }))}
-        />
+        {candidatesLoading ? <p>Đang tính đề xuất…</p> : technicians.length === 0 ? <Alert type="warning">Chưa có kỹ thuật viên đang hoạt động tại cơ sở này. Admin cần bổ sung nhân viên.</Alert> : <div className="space-y-3">
+          <p className="text-xs text-slate-500">Chỉ đề xuất kỹ thuật viên cùng cơ sở. Điểm ưu tiên cân bằng đánh giá thực tế và khối lượng việc đang mở; không có đánh giá được ghi rõ.</p>
+          <div className="space-y-2 max-h-80 overflow-y-auto">
+            {technicians.map((t, i) => <label key={t.id} className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer ${techId === t.id ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200'}`}>
+              <input type="radio" name="technician" checked={techId === t.id} onChange={() => setTechId(t.id)} className="mt-1" />
+              <div className="flex-1"><div className="font-semibold">{t.fullName} {i === 0 && <span className="badge-success ml-1">Đề xuất tốt nhất</span>}</div>
+                <p className="text-xs text-slate-600">{t.serviceCenterName || 'Chưa phân cơ sở'} · {t.averageRating == null ? 'Chưa được đánh giá' : `${t.averageRating.toFixed(1)}/5 ★ (${t.ratingCount} lượt)`}</p>
+                <p className="text-xs text-slate-600">{t.openJobs} việc mở · {t.completedJobs} hoàn tất · Điểm ưu tiên {t.score.toFixed(1)}/100</p>
+              </div>
+            </label>)}
+          </div>
+        </div>}
       </Modal>
 
       <Modal
         open={Boolean(editId)}
         onClose={() => {
           setEditId(null);
-          setEditTechId(0);
         }}
         title={`Sửa yêu cầu${editId ? ` #${editId}` : ''}`}
         footer={
           <>
             <Button type="button" variant="secondary" onClick={() => {
               setEditId(null);
-              setEditTechId(0);
-            }}>Hủy</Button>
+                }}>Hủy</Button>
             <Button type="submit" form="repair-request-edit-form">Lưu</Button>
           </>
         }
@@ -555,20 +625,6 @@ export default function RepairRequestsPage() {
         {error && <div className="mb-3"><Alert type="error">{error}</Alert></div>}
         <form id="repair-request-edit-form" onSubmit={onSaveEdit} className="space-y-3">
           <TextArea label={`Sửa mô tả #${editId}`} value={editDesc} onChange={(e) => setEditDesc(e.target.value)} />
-          {canAssign && (
-            <div>
-              <Select
-                label="Kỹ thuật viên"
-                value={editTechId}
-                onValueChange={(value) => setEditTechId(+value)}
-                placeholder="-- Chọn / giữ nguyên --"
-                options={technicians.map((t) => ({
-                  value: t.id,
-                  label: t.fullName,
-                }))}
-              />
-            </div>
-          )}
         </form>
       </Modal>
 
@@ -595,10 +651,12 @@ export default function RepairRequestsPage() {
               onValueChange={(value) => { setStatusFilter(value); setPage(1); }}
               options={[
                 { value: '', label: 'Tất cả' },
-                ...statuses.map((status) => ({ value: status, label: status })),
+                ...statuses.map((status) => ({ value: status, label: statusLabel[status] })),
               ]}
             />
           </div>
+          <div className="w-full sm:w-52 shrink-0"><Select label="Cơ sở" value={centerFilter}
+            onValueChange={v => {setCenterFilter(v); setPage(1);}} options={[{value:'',label:'Tất cả cơ sở'},...centers.map(c=>({value:c.id,label:c.name}))]} /></div>
           <div className="shrink-0">
             <Button className="w-full sm:w-auto" onClick={() => { setAppliedKeyword(keyword.trim()); setPage(1); }}>Tìm</Button>
           </div>
@@ -623,44 +681,22 @@ export default function RepairRequestsPage() {
           <thead>
             <tr>
               <SortHeader label="ID" column="id" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              {isCustomer ? (
-                <th className="px-4 py-3 text-xs font-semibold uppercase">
-                  Sản phẩm
-                </th>
-              ) : (
-                <SortHeader label="Khách hàng" column="customer" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              )}
-              <th className="px-4 py-3 text-xs font-semibold uppercase">Trung tâm bảo hành</th>
+              <SortHeader label="Khách hàng" column="customer" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <th>Thiết bị</th>
+              <th>Cơ sở</th>
               <SortHeader label="Trạng thái" column="status" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Kỹ thuật viên" column="technician" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              <th className="px-4 py-3 text-right text-xs font-semibold uppercase">
-                Thao tác
-              </th>
+              <th className="px-4 py-3 text-right text-xs font-semibold uppercase">Thao tác</th>
             </tr>
           </thead>
           <tbody>
             {items.map((r) => (
               <tr key={r.id}>
-                <td className="font-medium whitespace-nowrap">
-                  #{r.id}
-                </td>
-                {isCustomer ? (
-                  <td className="font-medium text-slate-700">
-                    {cards.find(
-                      (card) => Number(card.id) === Number(r.warrantyCardId)
-                    )?.productName || `Phiếu bảo hành #${r.warrantyCardId}`}
-                  </td>
-                ) : (
-                  <td>
-                    {r.customerName || `#${r.customerId}`}
-                  </td>
-                )}
-                <td>{r.serviceCenterName || <span className="text-slate-400">Chưa chọn</span>}</td>
-                <td>
-                  <span className={statusColor[r.status] || 'badge-neutral'}>
-                    {r.status}
-                  </span>
-                </td>
+                <td className="font-medium">#{r.id}</td>
+                <td>{r.customerName || `#${r.customerId}`}</td>
+                <td>{r.productName || '—'}{r.isRepairOnly && <div className="text-xs text-slate-500">Ngoài bảo hành</div>}</td>
+                <td>{r.serviceCenterName || 'Chưa phân cơ sở'}</td>
+                <td><span className={statusColor[r.status] || 'badge-neutral'}>{statusLabel[r.status]}</span></td>
                 <td>{r.technicianName || <span className="text-slate-400">Chưa gán</span>}</td>
                 <td className="whitespace-nowrap text-right align-middle">
                   <div className="inline-flex flex-nowrap items-center justify-end gap-1.5">
@@ -676,35 +712,28 @@ export default function RepairRequestsPage() {
                     <button
                       type="button"
                       className="btn-ghost btn-sm text-blue-600"
-                      title="Ảnh / file lỗi"
+                      title="Tải lên / tải xuống ảnh và tệp sửa chữa"
                       aria-label={`Ảnh và tệp đính kèm yêu cầu ${r.id}`}
                       onClick={() => setAttachmentRequestId(r.id)}
                     >
-                      <ImagePlus size={14} />
+                      <span className="inline-flex items-center gap-1"><ImagePlus size={14} />Tệp</span>
                     </button>
-                    {canAssign && !r.technicianId && r.status === 'Received' && (
+                    {canAssign && isOpen(r) && (
                       <Button size="sm" variant="secondary" onClick={() => {
                         setAssignId(r.id);
                         setTechId(0);
-                      }}>Gán KT</Button>
+                      }}>{r.technicianId ? 'Đổi KT' : 'Gán KT'}</Button>
                     )}
-                    {canChangeStatus(r) && (
-                      <div className="w-[112px] shrink-0">
-                        <Select
-                          className="h-[34px] text-xs py-1"
-                          value={r.status}
-                          onValueChange={(value) => onStatus(r.id, value as RepairRequestStatus)}
-                          options={statuses.map((status) => ({ value: status, label: status }))}
-                        />
-                      </div>
-                    )}
+                    {nextStatus(r) && <Button size="sm" variant="secondary" onClick={() => onStatus(r.id, nextStatus(r)!)}>{statusLabel[nextStatus(r)!]}</Button>}
                     <Button size="sm" variant="ghost" onClick={() => openParts(r.id)}>Linh kiện</Button>
-                    {canEdit && (
+                    {isCustomer && (r.status === 'Completed' || r.status === 'Returned') && !r.hasFeedback && <Button size="sm" variant="secondary" onClick={() => navigate(`/feedbacks?repair=${r.id}`)}>Đánh giá</Button>}
+                    {hasRole('Admin','Manager') && r.status === 'Completed' && !r.hasFeedback && !r.hasInvoice && <Button size="sm" variant="ghost" onClick={() => reopen(r)}>Mở lại</Button>}
+                    {canEdit && r.status !== 'Cancelled' && !r.hasInvoice && <Button size="sm" variant="ghost" onClick={() => setBilling({id:r.id, isChargeable:!!r.isChargeable, laborCost:r.laborCost || 0})}>Chi phí</Button>}
+                    {canEdit && isOpen(r) && (
                       <>
                         <button className="btn-ghost btn-sm" onClick={() => {
                           setEditId(r.id);
                           setEditDesc(r.description);
-                          setEditTechId(r.technicianId ? Number(r.technicianId) : 0);
                         }} title="Sửa">
                           <Pencil size={14} />
                         </button>
@@ -739,9 +768,11 @@ export default function RepairRequestsPage() {
         {viewDetail && (
           <DetailGrid>
             <DetailItem label="Khách hàng">{viewDetail.customerName || `#${viewDetail.customerId}`}</DetailItem>
-            <DetailItem label="Phiếu bảo hành">#{viewDetail.warrantyCardId}</DetailItem>
-            <DetailItem label="Trung tâm bảo hành">{viewDetail.serviceCenterName || 'Chưa chọn'}</DetailItem>
-            <DetailItem label="Trạng thái">{viewDetail.status}</DetailItem>
+            <DetailItem label="Thiết bị">{viewDetail.productName || '—'}</DetailItem>
+            <DetailItem label="Phiếu bảo hành">{viewDetail.isRepairOnly ? 'Sửa ngoài bảo hành' : `#${viewDetail.warrantyCardId}`}</DetailItem>
+            <DetailItem label="Cơ sở tiếp nhận">{viewDetail.serviceCenterName || 'Chưa phân cơ sở'}</DetailItem>
+            <DetailItem label="Chi phí công">{Number(viewDetail.laborCost || 0).toLocaleString('vi-VN')} ₫</DetailItem>
+            <DetailItem label="Trạng thái">{statusLabel[viewDetail.status]}</DetailItem>
             <DetailItem label="Kỹ thuật viên">{viewDetail.technicianName || 'Chưa gán'}</DetailItem>
             <DetailItem label="Ngày tạo">{viewDetail.createdAt ? format(new Date(viewDetail.createdAt), 'dd/MM/yyyy HH:mm') : '—'}</DetailItem>
             <DetailItem label="Cập nhật">{viewDetail.updatedAt ? format(new Date(viewDetail.updatedAt), 'dd/MM/yyyy HH:mm') : '—'}</DetailItem>
@@ -780,7 +811,7 @@ export default function RepairRequestsPage() {
           <label className="label" htmlFor="repair-attachment">
             Chọn nhiều ảnh hoặc tệp PDF, hoặc kéo thả vào đây
           </label>
-          <p className="mb-2 text-xs text-slate-500">JPG, PNG, WebP, GIF, PDF; mỗi tệp tối đa 10 MB</p>
+          <p className="mb-2 text-xs text-slate-500">JPG, PNG, WebP, GIF, PDF; tối đa 10 tệp/lần, 10 MB/tệp. Chỉ người có quyền xem yêu cầu mới tải xuống được.</p>
           <input
             id="repair-attachment"
             className="input"
@@ -811,7 +842,7 @@ export default function RepairRequestsPage() {
                   </a>
                 ) : (
                   <div className="flex h-36 items-center justify-center bg-slate-100 px-2 text-center text-xs text-slate-500">
-                    {attachment.fileName}
+                    {attachment.isAvailable === false ? `Tệp không còn trên máy chủ: ${attachment.fileName}` : attachment.fileName}
                   </div>
                 )}
                 <div className="flex items-center justify-between gap-2 p-2 text-xs">
@@ -822,6 +853,7 @@ export default function RepairRequestsPage() {
                       className="text-indigo-600 hover:text-indigo-800"
                       title="Tải xuống"
                       aria-label={`Tải xuống ${attachment.fileName}`}
+                      disabled={attachment.isAvailable === false}
                       onClick={() => downloadAttachment(attachment)}
                     >
                       <Download size={14} />
@@ -846,6 +878,17 @@ export default function RepairRequestsPage() {
         </div>
       </Modal>
 
+      <Modal open={billing !== null} onClose={() => setBilling(null)} title="Thiết lập chi phí sửa chữa"
+        footer={<><Button variant="secondary" onClick={() => setBilling(null)}>Đóng</Button><Button type="submit" form="billing-form" loading={saving}>Lưu</Button></>}>
+        {billing && <form id="billing-form" onSubmit={saveBilling} className="space-y-3">
+          {error && <Alert type="error">{error}</Alert>}
+          <label className="flex items-center gap-2"><input type="checkbox" checked={billing.isChargeable} onChange={e => setBilling({...billing,isChargeable:e.target.checked})} />Tính phí sửa chữa</label>
+          <Input type="number" label="Tiền công (VNĐ)" min={0} step="1" max={999999999999999} disabled={!billing.isChargeable} value={billing.laborCost}
+            onChange={e => setBilling({...billing,laborCost:Number(e.target.value)})} />
+          <p className="text-xs text-slate-500">Linh kiện được tính từ danh sách đã sử dụng. Không thể thay đổi sau khi xuất hóa đơn.</p>
+        </form>}
+      </Modal>
+
       <Modal
         open={Boolean(partsFor)}
         onClose={() => setPartsFor(null)}
@@ -853,7 +896,7 @@ export default function RepairRequestsPage() {
         footer={
           <>
             <Button type="button" variant="secondary" onClick={() => setPartsFor(null)}>Hủy</Button>
-            {canStatus && <Button onClick={addPartLine}>Lưu</Button>}
+            {canEditParts && <Button onClick={addPartLine} disabled={!partForm.partId || partForm.quantity < 1}>Thêm linh kiện</Button>}
           </>
         }
       >
@@ -864,7 +907,7 @@ export default function RepairRequestsPage() {
                 <span>{l.partCode} — {l.partName} × {l.quantity}</span>
                 <span className="flex items-center gap-2">
                   {Number(l.lineTotal).toLocaleString('vi-VN')} ₫
-                  {canStatus && (
+                  {canEditParts && (
                     <button className="text-red-600 text-xs" onClick={() => removePartLine(l.id)}>Xóa</button>
                   )}
                 </span>
@@ -872,7 +915,7 @@ export default function RepairRequestsPage() {
             ))}
             {partLines.length === 0 && <li className="text-slate-400">Chưa dùng linh kiện</li>}
           </ul>
-          {canStatus && (
+          {canEditParts && (
             <div className="mt-4 space-y-3">
               <div>
                 <label className="label">Linh kiện</label>
@@ -888,7 +931,7 @@ export default function RepairRequestsPage() {
               </div>
               <div>
                 <label className="label">Số lượng</label>
-                <input className="input" type="number" min={1} value={partForm.quantity}
+                <input className="input" type="number" min={1} max={allParts.find(p => p.id === partForm.partId)?.stockQuantity || 10000} value={partForm.quantity}
                   onChange={(e) => setPartForm({ ...partForm, quantity: +e.target.value })} />
               </div>
             </div>

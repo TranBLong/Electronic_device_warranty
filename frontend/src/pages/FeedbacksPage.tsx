@@ -2,12 +2,12 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { format } from 'date-fns';
 import { api, getErrorMessage } from '../api/client';
-import { Alert, Button, Input, PageHeader, TextArea } from '../components/ui';
+import { Alert, Button, Select, PageHeader, TextArea } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
 import { useAuthStore } from '../store/authStore';
-import type { Feedback } from '../types';
-import { TableColumnSettings } from '../components/TableColumnSettings';
-import { SortHeader } from '../components/SortHeader';
+import { useSearchParams } from 'react-router-dom';
+import { getRepairRequests } from '../api/lists';
+import type { Feedback, RepairRequest } from '../types';
 
 function mapItem(d: any): Feedback {
   return {
@@ -16,6 +16,8 @@ function mapItem(d: any): Feedback {
     customerId: d.customerId ?? d.CustomerId,
     customerName: d.customerName ?? d.CustomerName,
     rating: d.rating ?? d.Rating,
+    technicianName: d.technicianName ?? d.TechnicianName,
+    technicianId: d.technicianId ?? d.TechnicianId,
     comment: d.comment ?? d.Comment,
     createdAt: d.createdAt ?? d.CreatedAt,
   };
@@ -24,12 +26,20 @@ function mapItem(d: any): Feedback {
 export default function FeedbacksPage() {
   const { hasRole } = useAuthStore();
   const isCustomer = hasRole('Customer');
-  const canReview = hasRole('Admin', 'Manager');
+  const canReview = hasRole('Admin', 'Manager', 'Customer', 'Technician');
+  const [params] = useSearchParams();
+  const [eligible, setEligible] = useState<RepairRequest[]>([]);
+  const refreshEligible = async () => {
+    if (!isCustomer) return;
+    try {setEligible((await getRepairRequests()).filter(r => (r.status === 'Completed' || r.status === 'Returned') && !r.hasFeedback));}
+    catch(e) {setError(getErrorMessage(e));}
+  };
+  useEffect(() => { void refreshEligible(); }, [isCustomer]);
 
   const [items, setItems] = useState<Feedback[]>([]);
   const [error, setError] = useState('');
   const [ok, setOk] = useState('');
-  const [repairRequestId, setRepairRequestId] = useState('');
+  const [repairRequestId, setRepairRequestId] = useState(params.get('repair') || '');
   const [rating, setRating] = useState('5');
   const [comment, setComment] = useState('');
   const [saving, setSaving] = useState(false);
@@ -38,18 +48,6 @@ export default function FeedbacksPage() {
   const [pageSize, setPageSize] = useState(10);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
-  const [sortBy, setSortBy] = useState('createdAt');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
-
-  const toggleSort = (column: string) => {
-    setSortDir((direction) =>
-      sortBy === column
-        ? direction === 'asc' ? 'desc' : 'asc'
-        : 'asc'
-    );
-    setSortBy(column);
-    setPage(1);
-  };
 
   const load = async (p = page, size = pageSize) => {
     if (!canReview) return;
@@ -59,8 +57,6 @@ export default function FeedbacksPage() {
         params: {
           pageNumber: p,
           pageSize: size,
-          sortBy,
-          sortDir,
         },
       });
 
@@ -80,7 +76,7 @@ export default function FeedbacksPage() {
   useEffect(() => {
     load(page, pageSize);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canReview, page, pageSize, sortBy, sortDir]);
+  }, [canReview, page, pageSize]);
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -101,6 +97,7 @@ export default function FeedbacksPage() {
       setRating('5');
 
       await load(page, pageSize);
+      await refreshEligible();
     } catch (err) {
       setError(getErrorMessage(err));
     } finally {
@@ -127,12 +124,10 @@ export default function FeedbacksPage() {
           className="card p-5 space-y-3 max-w-xl"
           onSubmit={onSubmit}
         >
-          <Input
-            label="Mã phiếu sửa chữa"
-            value={repairRequestId}
-            onChange={(e) => setRepairRequestId(e.target.value)}
-            required
-          />
+          <Select label="Phiếu đã hoàn tất / trả máy" value={repairRequestId}
+            onValueChange={setRepairRequestId} placeholder="-- Chọn yêu cầu --" required
+            options={eligible.map(r => ({value:r.id, label:`#${r.id} — ${r.productName || 'Thiết bị'} — ${r.technicianName || 'Chưa gán kỹ thuật viên'}`}))} />
+          {eligible.length === 0 && <p className="text-sm text-slate-500">Chưa có phiếu đủ điều kiện đánh giá.</p>}
 
           <label className="block text-sm">
             <span className="label">Số sao (1–5)</span>
@@ -155,7 +150,7 @@ export default function FeedbacksPage() {
             onChange={(e) => setComment(e.target.value)}
           />
 
-          <Button loading={saving} type="submit">
+          <Button loading={saving} type="submit" disabled={!eligible.some(r => r.id === Number(repairRequestId))}>
             Gửi đánh giá
           </Button>
         </form>
@@ -163,24 +158,15 @@ export default function FeedbacksPage() {
 
       {canReview && (
         <div className="card overflow-x-auto">
-          <TableColumnSettings
-            tableId="feedbacks"
-            columns={[
-              { key: 'repairRequest', label: 'Phiếu', width: 130 },
-              { key: 'customer', label: 'Khách hàng', width: 200 },
-              { key: 'rating', label: 'Số sao', width: 100 },
-              { key: 'comment', label: 'Nhận xét', width: 350 },
-              { key: 'createdAt', label: 'Ngày', width: 180 },
-            ]}
-          />
-          <table className="w-full text-sm" data-column-table="feedbacks">
+          <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-slate-500 border-b">
-                <SortHeader label="Phiếu" column="repairRequestId" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-                <SortHeader label="Khách" column="customerName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-                <SortHeader label="Sao" column="rating" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-                <SortHeader label="Nhận xét" column="comment" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-                <SortHeader label="Ngày" column="createdAt" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+                <th className="px-4 py-3">Phiếu</th>
+                <th className="px-4 py-3">Khách</th>
+                <th className="px-4 py-3">Kỹ thuật viên</th>
+                <th className="px-4 py-3">Sao</th>
+                <th className="px-4 py-3">Nhận xét</th>
+                <th className="px-4 py-3">Ngày</th>
               </tr>
             </thead>
 
@@ -188,7 +174,7 @@ export default function FeedbacksPage() {
               {items.length === 0 && (
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={6}
                     className="px-4 py-8 text-center text-slate-400"
                   >
                     Chưa có đánh giá
@@ -207,6 +193,7 @@ export default function FeedbacksPage() {
                   <td className="px-4 py-3">
                     {f.customerName}
                   </td>
+                  <td className="px-4 py-3">{f.technicianName || '—'}</td>
                   <td className="px-4 py-3">
                     {f.rating}/5
                   </td>

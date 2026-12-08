@@ -22,7 +22,8 @@ public sealed class RepairRequestsController(
     public async Task<ActionResult<PagedResult<RepairRequestResponse>>> GetAll(
         [FromQuery] QueryParameters query,
         [FromQuery] string? status,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [FromQuery] int? serviceCenterId = null)
     {
         var requests = GetRequestQuery();
 
@@ -44,6 +45,9 @@ public sealed class RepairRequestsController(
             return Forbid();
         }
 
+        if (serviceCenterId.HasValue)
+            requests = requests.Where(r => r.ServiceCenterId == serviceCenterId);
+
         if (!string.IsNullOrWhiteSpace(status) &&
             Enum.TryParse<RepairRequestStatus>(status, true, out var statusFilter))
         {
@@ -54,6 +58,7 @@ public sealed class RepairRequestsController(
         {
             requests = requests.Where(r =>
                 r.Description.ToLower().Contains(term) ||
+                r.WarrantyCard.Product.Name.ToLower().Contains(term) ||
                 r.WarrantyCard.Customer.FullName.ToLower().Contains(term) ||
                 (r.Technician != null && r.Technician.FullName.ToLower().Contains(term)));
         }
@@ -85,9 +90,8 @@ public sealed class RepairRequestsController(
         var items = await requests
             .Skip(query.Skip)
             .Take(query.Take)
-            .Select(request => RepairRequestMapping.ToResponse(request))
             .ToListAsync(cancellationToken);
-        return Ok(PagedResult<RepairRequestResponse>.Create(items, query.PageNumber, query.Take, total));
+        return Ok(PagedResult<RepairRequestResponse>.Create(items.Select(RepairRequestMapping.ToResponse).ToList(), query.PageNumber, query.Take, total));
     }
 
     /// <summary>Gets a repair request by ID.</summary>
@@ -126,6 +130,16 @@ public sealed class RepairRequestsController(
         if (!result.IsSuccess) return ServiceError<RepairRequestResponse>(result);
 
         return CreatedAtAction(nameof(GetById), new { id = result.Value!.Id }, result.Value);
+    }
+
+    /// <summary>Assigns a technician to a repair request.</summary>
+    [Authorize(Roles = "Admin,Manager,Receptionist")]
+    [HttpGet("{id:int}/technician-candidates")]
+    public async Task<ActionResult<IReadOnlyList<TechnicianPerformanceResponse>>> GetTechnicianCandidates(int id, CancellationToken ct)
+    {
+        var request = await dbContext.RepairRequests.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, ct);
+        if (request is null) return NotFound();
+        return Ok(await TechnicianPerformanceService.GetAsync(dbContext, request.ServiceCenterId, ct));
     }
 
     /// <summary>Assigns a technician to a repair request.</summary>
@@ -394,6 +408,8 @@ public sealed class RepairRequestsController(
     /// <summary>Uploads an attachment to a repair request.</summary>
     [HttpPost("{id:int}/attachments")]
     [Consumes("multipart/form-data")]
+    [RequestSizeLimit(110 * 1024 * 1024)]
+    [RequestFormLimits(MultipartBodyLengthLimit = 110 * 1024 * 1024)]
     public async Task<ActionResult<IReadOnlyList<RepairRequestAttachmentResponse>>> UploadAttachment(
         int id,
         [FromForm] IFormFile[] files,
@@ -404,8 +420,8 @@ public sealed class RepairRequestsController(
         if (request is null) return NotFound();
         if (!CanView(request)) return Forbid();
         if (!User.TryGetUserId(out var uploadedById)) return Unauthorized();
-        if (files is null || files.Length == 0)
-            return BadRequest(new ProblemDetails { Title = "No attachment files were provided." });
+        if (files is null || files.Length == 0 || files.Length > 10)
+            return BadRequest(new ProblemDetails { Title = "Chọn từ 1 đến 10 tệp mỗi lần tải lên." });
 
         var attachments = new List<RepairRequestAttachment>();
         try
@@ -448,9 +464,8 @@ public sealed class RepairRequestsController(
         var attachments = await dbContext.RepairRequestAttachments.AsNoTracking()
             .Where(attachment => attachment.RepairRequestId == id)
             .OrderBy(attachment => attachment.UploadedAt)
-            .Select(attachment => ToAttachmentResponse(attachment))
             .ToListAsync(cancellationToken);
-        return Ok(attachments);
+        return Ok(attachments.Select(ToAttachmentResponse).ToList());
     }
 
     /// <summary>Downloads a repair request attachment.</summary>
@@ -499,9 +514,9 @@ public sealed class RepairRequestsController(
             nameof(UserRole.Admin), nameof(UserRole.Manager), nameof(UserRole.Receptionist));
         if (!canDeleteAnyAttachment && attachment.UploadedById != userId) return Forbid();
 
-        attachmentService.Delete(attachment.FilePath);
         dbContext.RepairRequestAttachments.Remove(attachment);
         await dbContext.SaveChangesAsync(cancellationToken);
+        attachmentService.DeleteIfExists(attachment.FilePath);
         return NoContent();
     }
 
@@ -528,6 +543,9 @@ public sealed class RepairRequestsController(
 
         return query.Include(request => request.WarrantyCard)
             .ThenInclude(card => card.Customer)
+            .Include(request => request.WarrantyCard).ThenInclude(card => card.Product)
+            .Include(request => request.ServiceCenter)
+            .Include(request => request.Feedback).Include(request => request.Invoice)
             .Include(request => request.Technician)
             .Include(request => request.ServiceCenter)
             .Include(request => request.StatusHistory.OrderBy(history => history.ChangedAt));
@@ -546,13 +564,14 @@ public sealed class RepairRequestsController(
                 "A successful result cannot be mapped to an error response.")
         };
 
-    private static RepairRequestAttachmentResponse ToAttachmentResponse(RepairRequestAttachment attachment) => new(
+    private RepairRequestAttachmentResponse ToAttachmentResponse(RepairRequestAttachment attachment) => new(
         attachment.Id,
         attachment.FileName,
         attachment.ContentType,
         attachment.FileSize,
         attachment.UploadedAt,
-        attachment.UploadedById);
+        attachment.UploadedById,
+        System.IO.File.Exists(attachmentService.GetPhysicalPath(attachment.FilePath)));
 }
 
 public sealed class UpdateRepairRequestBody

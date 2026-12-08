@@ -18,7 +18,7 @@ public sealed class ReportsController(AppDbContext dbContext) : ControllerBase
     {
         var today = DateTime.UtcNow.Date;
         var result = new DashboardSummaryResponse(
-            await dbContext.WarrantyCards.CountAsync(cancellationToken),
+            await dbContext.WarrantyCards.CountAsync(card => !card.Product.IsRepairOnly, cancellationToken),
             await dbContext.WarrantyCards.CountAsync(
                 card => card.Status == WarrantyStatus.Active && card.EndDate >= today,
                 cancellationToken),

@@ -88,3 +88,7 @@ Các tài khoản trên được `DatabaseSeeder` tạo trong môi trường Dev
 | CRUD | /api/categories, /api/parts, /api/service-centers | Theo role |
 
 Chi tiết: xem `HUONG_DAN_CHAY.md`.
+
+## Nâng cấp và kiểm thử theo vai trò
+
+Xem [Hướng dẫn nâng cấp và kiểm thử](docs/NANG_CAP_VA_KIEM_THU.md), bộ kiểm thử HTTP `tests/role_smoke.py` và nhật ký `docs/KIEM_THU_THUC_TE.log`.

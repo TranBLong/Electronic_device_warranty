@@ -29,6 +29,9 @@ public sealed class AdminCreateUserRequest
     public UserRole? Role { get; init; }
 
     public bool IsActive { get; init; } = true;
+
+    [Range(1, int.MaxValue)]
+    public int? ServiceCenterId { get; init; }
 }
 
 public sealed class AdminUpdateUserRequest
@@ -54,6 +57,9 @@ public sealed class AdminUpdateUserRequest
     public UserRole? Role { get; init; }
 
     public bool IsActive { get; init; } = true;
+
+    [Range(1, int.MaxValue)]
+    public int? ServiceCenterId { get; init; }
 
     [MinLength(8), StringLength(72)]
     public string? NewPassword { get; init; }
@@ -90,7 +96,9 @@ public sealed record UserResponse(
     UserRole Role,
     bool IsActive,
     DateTime CreatedAt,
-    string AvatarUrl);
+    string AvatarUrl,
+    int? ServiceCenterId = null,
+    string? ServiceCenterName = null);
 
 
 public sealed class ChangePasswordRequest

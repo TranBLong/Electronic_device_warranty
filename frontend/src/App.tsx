@@ -116,7 +116,7 @@ export default function App() {
         <Route
           path="feedbacks"
           element={
-            <ProtectedRoute roles={['Admin', 'Manager', 'Customer']}>
+            <ProtectedRoute roles={['Admin', 'Manager', 'Customer', 'Technician']}>
               <FeedbacksPage />
             </ProtectedRoute>
           }

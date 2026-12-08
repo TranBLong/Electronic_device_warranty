@@ -32,7 +32,7 @@ public sealed class WarrantyApiTests
         await DatabaseSeeder.SeedAsync(testDatabase.Context);
 
         Assert.Equal(1000, await testDatabase.Context.Users.CountAsync());
-        Assert.Equal(325, await testDatabase.Context.Products.CountAsync());
+        Assert.Equal(326, await testDatabase.Context.Products.CountAsync());
         Assert.Equal(28, await testDatabase.Context.RepairRequests.CountAsync());
         Assert.Equal(57, await testDatabase.Context.RepairRequestStatusHistories.CountAsync());
         Assert.Equal(5, await testDatabase.Context.RefreshTokens.CountAsync());
@@ -46,7 +46,7 @@ public sealed class WarrantyApiTests
         Assert.All(cards, card => Assert.Equal(UserRole.Customer, card.Customer.Role));
         var coreSerialNumbers = new[]
         {
-            "DLSXPS13-001", "IP15P-2024-001", "TABS9-2024-001", "LG34-2024-001", "CANON-G2020-001"
+            "DLSXPS13-001", "IP15P-2024-001", "TABS9-2024-001", "LG34-2024-001", "CANON-G2020-001", "DEMO-ACTIVE-001"
         };
         Assert.All(coreSerialNumbers,
             serialNumber => Assert.Contains(cards, card => card.Product.SerialNumber == serialNumber));
@@ -281,6 +281,54 @@ public sealed class WarrantyApiTests
 
         Assert.IsType<BadRequestObjectResult>(expiredResult.Result);
         Assert.Single(await testDatabase.Context.RepairRequests.ToListAsync());
+    }
+
+    [Fact]
+    public async Task ManualRepair_IsChargeablePrivateAndRequiresSameCenterTechnician()
+    {
+        await using var testDatabase = await TestDatabase.CreateAsync();
+        var db = testDatabase.Context;
+        var first = new ServiceCenter { Name = "First", Address = "First address" };
+        var second = new ServiceCenter { Name = "Second", Address = "Second address" };
+        var customer = NewUser("newcustomer@example.com", UserRole.Customer);
+        var other = NewUser("othercustomer@example.com", UserRole.Customer);
+        var tech = NewUser("tech@example.com", UserRole.Technician);
+        tech.ServiceCenter = first;
+        var wrongTech = NewUser("wrongtech@example.com", UserRole.Technician);
+        wrongTech.ServiceCenter = second;
+        db.AddRange(first, second, customer, other, tech, wrongTech);
+        await db.SaveChangesAsync();
+        var service = new RepairRequestService(db);
+        var request = new CreateRepairRequest { ProductName = "Laptop customer supplied", Description = "Power fault", ServiceCenterId = first.Id };
+        var result = await service.CreateAsync(request, customer.Id, true, false, default);
+        Assert.True(result.IsSuccess);
+        Assert.True(result.Value!.IsRepairOnly);
+        Assert.True(result.Value.IsChargeable);
+        Assert.Equal(first.Id, result.Value.ServiceCenterId);
+        var card = await db.WarrantyCards.Include(c => c.Product).SingleAsync();
+        Assert.Equal(WarrantyStatus.Voided, card.Status);
+        Assert.Equal(0, card.Product.WarrantyMonths);
+        var wrong = await service.AssignTechnicianAsync(result.Value.Id, wrongTech.Id, default);
+        Assert.Equal(ServiceErrorCode.Invalid, wrong.ErrorCode);
+        var candidates = await TechnicianPerformanceService.GetAsync(db, first.Id, default);
+        Assert.Single(candidates);
+        Assert.Equal(tech.Id, candidates[0].Id);
+        var assigned = await service.AssignTechnicianAsync(result.Value.Id, tech.Id, default);
+        Assert.True(assigned.IsSuccess);
+        var impersonation = await service.CreateAsync(new CreateRepairRequest { ProductName = "Other device", Description = "Fault", ServiceCenterId = first.Id, CustomerId = other.Id }, customer.Id, true, false, default);
+        Assert.Equal(ServiceErrorCode.Forbidden, impersonation.ErrorCode);
+        var bad = await service.CreateAsync(new CreateRepairRequest { ProductName = "Ambiguous", CatalogProductId = card.ProductId, Description = "Fault", ServiceCenterId = first.Id }, customer.Id, true, false, default);
+        Assert.Equal(ServiceErrorCode.Invalid, bad.ErrorCode);
+        Assert.Single(await db.RepairRequests.ToListAsync());
+    }
+
+    [Fact]
+    public void TechnicianRanking_UsesRatingConfidenceAndOpenWorkload()
+    {
+        Assert.Equal(70d, TechnicianPerformanceService.CalculateScore(null, 0, 0));
+        Assert.True(TechnicianPerformanceService.CalculateScore(5, 10, 0) > TechnicianPerformanceService.CalculateScore(5, 1, 0));
+        Assert.True(TechnicianPerformanceService.CalculateScore(4.8, 20, 0) > TechnicianPerformanceService.CalculateScore(4.8, 20, 3));
+        Assert.Equal(0d, TechnicianPerformanceService.CalculateScore(1, 20, 100));
     }
 
     [Fact]

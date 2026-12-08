@@ -68,6 +68,8 @@ export const useAuthStore = create<AuthState>()(
             isActive: (data as any).isActive ?? (data as any).IsActive,
             createdAt: (data as any).createdAt ?? (data as any).CreatedAt,
             avatarUrl: (data as any).avatarUrl ?? (data as any).AvatarUrl ?? '/default-avatar.svg',
+            serviceCenterId: data.serviceCenterId ?? (data as any).ServiceCenterId,
+            serviceCenterName: data.serviceCenterName ?? (data as any).ServiceCenterName,
           };
           set({ user });
           return user;

@@ -315,7 +315,7 @@ public class AppDbContext : DbContext
             entity.Property(product => product.Model).HasMaxLength(100).IsRequired();
             entity.Property(product => product.SerialNumber).HasMaxLength(100).IsRequired();
             entity.HasIndex(product => product.SerialNumber).IsUnique();
-            entity.ToTable(table => table.HasCheckConstraint("CK_Products_WarrantyMonths", "[WarrantyMonths] > 0"));
+            entity.ToTable(table => table.HasCheckConstraint("CK_Products_WarrantyMonths", "([IsRepairOnly] = 0 AND [WarrantyMonths] > 0) OR ([IsRepairOnly] = 1 AND [WarrantyMonths] = 0)"));
             entity.HasOne(product => product.Category).WithMany(category => category.Products)
                 .HasForeignKey(product => product.CategoryId).OnDelete(DeleteBehavior.Restrict);
         });

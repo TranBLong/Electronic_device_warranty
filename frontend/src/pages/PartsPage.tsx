@@ -6,7 +6,6 @@ import { Eye, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import { Alert, Button, DetailGrid, DetailItem, Modal } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
 import { SortHeader } from '../components/SortHeader';
-import { TableColumnSettings } from '../components/TableColumnSettings';
 
 function mapPart(d: any): Part {
   return {

@@ -17,6 +17,10 @@ public sealed class UserAvatarService(
     public async Task<string> SaveAsync(int userId, IFormFile file, CancellationToken ct = default)
     {
         Validate(file);
+        var extension = Path.GetExtension(file.FileName).ToLowerInvariant();
+        if (!string.Equals(file.ContentType, RepairRequestAttachmentService.GetExpectedContentType(extension), StringComparison.OrdinalIgnoreCase)
+            || !await RepairRequestAttachmentService.HasValidSignatureAsync(file, extension, ct))
+            throw new InvalidOperationException("Nội dung ảnh không khớp định dạng.");
 
         var root = Path.IsPathRooted(_options.RootPath)
             ? _options.RootPath
@@ -45,8 +49,9 @@ public sealed class UserAvatarService(
             ? _options.RootPath
             : Path.Combine(env.ContentRootPath, _options.RootPath);
         var fullPath = Path.Combine(root, relativePath.Replace('/', Path.DirectorySeparatorChar));
-        if (File.Exists(fullPath))
-            File.Delete(fullPath);
+        try { if (File.Exists(fullPath)) File.Delete(fullPath); }
+        catch (IOException ex) { logger.LogWarning(ex, "Unable to delete old avatar."); }
+        catch (UnauthorizedAccessException ex) { logger.LogWarning(ex, "Unable to delete old avatar."); }
     }
 
     private void Validate(IFormFile file)
@@ -65,9 +70,10 @@ public sealed class UserAvatarService(
 
     private static string Sanitize(string name)
     {
-        var safeName = Path.GetFileName(name);
+        var safeName = Path.GetFileName(name.Replace('\\', '/'));
         foreach (var character in Path.GetInvalidFileNameChars())
             safeName = safeName.Replace(character, '_');
+        if (safeName.Length > 180) safeName = safeName[..160] + Path.GetExtension(safeName);
         return string.IsNullOrWhiteSpace(safeName) ? "avatar.jpg" : safeName;
     }
 }

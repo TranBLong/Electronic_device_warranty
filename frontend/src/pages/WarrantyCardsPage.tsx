@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api, getErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import type { WarrantyCard, Product, User } from '../types';
@@ -7,7 +8,6 @@ import { format } from 'date-fns';
 import { Button, Alert, PageHeader, EmptyState, Select, Input, Modal, DetailGrid, DetailItem } from '../components/ui';
 import { SortHeader } from '../components/SortHeader';
 import { Pagination, parsePaged } from '../components/Pagination';
-import { TableColumnSettings } from '../components/TableColumnSettings';
 
 function mapCard(d: any): WarrantyCard {
   return {
@@ -31,6 +31,8 @@ const statusColor: Record<string, string> = {
 
 export default function WarrantyCardsPage() {
   const { hasRole } = useAuthStore();
+  const navigate = useNavigate();
+  const isCustomer = hasRole('Customer');
   const canWrite = hasRole('Admin', 'Manager', 'Receptionist');
   const isCustomer = hasRole('Customer');
   const [items, setItems] = useState<WarrantyCard[]>([]);
@@ -124,7 +126,7 @@ export default function WarrantyCardsPage() {
   };
 
   useEffect(() => {
-    loadOptions();
+    if (canWrite) void loadOptions();
   }, [canWrite]);
 
   const toggleSort = (column: string) => {
@@ -181,9 +183,10 @@ export default function WarrantyCardsPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Phiếu bảo hành" subtitle="Quản lý thời hạn bảo hành thiết bị"
-        actions={canWrite ? <Button icon={<Plus size={16} />} onClick={openCreate}>Tạo phiếu BH</Button> : undefined} />
+        actions={canWrite ? <Button icon={<Plus size={16} />} onClick={openCreate}>Tạo phiếu BH</Button> : isCustomer ? <Button icon={<Plus size={16} />} onClick={() => navigate('/repair-requests?create=1')}>Gửi yêu cầu sửa chữa</Button> : undefined} />
 
       {error && <Alert type="error">{error}</Alert>}
+      {isCustomer && <div className="card p-4 text-sm text-slate-600">Chọn phiếu còn hiệu lực để yêu cầu bảo hành, hoặc gửi yêu cầu sửa chữa thiết bị khác bằng cách chọn sản phẩm mẫu / tự nhập tên. Yêu cầu ngoài bảo hành có thể phát sinh chi phí.</div>}
 
       <Modal
         open={showForm}
@@ -301,18 +304,8 @@ export default function WarrantyCardsPage() {
         <table className="data-table warranty-table" data-column-table="warranty-cards">
           <thead>
             <tr>
-              <SortHeader
-                label="ID"
-                column="id"
-                sortKey={sortBy}
-                sortDir={sortDir}
-                onToggle={toggleSort}
-              />
-
               <SortHeader label="Sản phẩm" column="productName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              {!isCustomer && (
-                <SortHeader label="Khách hàng" column="customerName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              )}
+              <SortHeader label="Khách hàng" column="customerName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Kết thúc" column="endDate" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Trạng thái" column="status" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <th className="px-4 py-3 text-right text-xs font-semibold uppercase">Thao tác</th>
@@ -321,25 +314,15 @@ export default function WarrantyCardsPage() {
           <tbody>
             {items.map((c) => (
               <tr key={c.id}>
-                <td className="font-medium text-slate-600 whitespace-nowrap">
-                  #{c.id}
-                </td>
-
                 <td>{c.productName || `SP #${c.productId}`}</td>
-                {!isCustomer && (
-                  <td>{c.customerName || `KH #${c.customerId}`}</td>
-                )}
+                <td>{c.customerName || `KH #${c.customerId}`}</td>
                 <td>{c.endDate ? format(new Date(c.endDate), 'dd/MM/yyyy') : '-'}</td>
                 <td><span className={statusColor[c.status] || 'badge-neutral'}>{c.status}</span></td>
                 <td className="text-right whitespace-nowrap space-x-1">
-                  <button
-                    type="button"
-                    className="warranty-action-btn"
-                    title="Xem chi tiết"
-                    onClick={() => setDetail(c)}
-                  >
-                    <Eye size={16} />
+                  <button type="button" className="btn-ghost btn-sm" title="Chi tiết" onClick={() => setDetail(c)}>
+                    <Eye size={14} />
                   </button>
+                  {isCustomer && c.status === 'Active' && <Button size="sm" onClick={() => navigate(`/repair-requests?create=1&card=${c.id}`)}>Yêu cầu bảo hành</Button>}
                   {canWrite && (
                     <>
                     <button className="btn-ghost btn-sm" onClick={() => { setEditId(c.id); setEditStatus(c.status); }}><Pencil size={14} /></button>

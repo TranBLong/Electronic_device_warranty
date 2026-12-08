@@ -5,8 +5,17 @@ namespace Warranty.Dtos;
 
 public sealed class CreateRepairRequest
 {
-    [Range(1, int.MaxValue)]
+    [Range(0, int.MaxValue)]
     public int WarrantyCardId { get; init; }
+
+    [Range(1, int.MaxValue)]
+    public int? CatalogProductId { get; init; }
+
+    [StringLength(200)]
+    public string? ProductName { get; init; }
+
+    [Range(1, int.MaxValue)]
+    public int? CustomerId { get; init; }
 
     [Range(1, int.MaxValue)]
     public int? ServiceCenterId { get; init; }
@@ -79,8 +88,14 @@ public sealed record RepairRequestResponse(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     IReadOnlyList<RepairStatusHistoryResponse> StatusHistory,
-    int? ServiceCenterId,
-    string? ServiceCenterName);
+    string? ProductName = null,
+    int? ServiceCenterId = null,
+    string? ServiceCenterName = null,
+    bool IsRepairOnly = false,
+    bool IsChargeable = false,
+    decimal LaborCost = 0,
+    bool HasFeedback = false,
+    bool HasInvoice = false);
 
 public sealed record DashboardSummaryResponse(
     int TotalWarrantyCards,
@@ -96,4 +111,5 @@ public sealed record RepairRequestAttachmentResponse(
     string ContentType,
     long FileSize,
     DateTime UploadedAt,
-    int UploadedById);
+    int UploadedById,
+    bool IsAvailable = true);

@@ -15,6 +15,8 @@ export interface User {
   isActive: boolean;
   createdAt: string;
   avatarUrl?: string;
+  serviceCenterId?: number | null;
+  serviceCenterName?: string | null;
 }
 
 export interface AuthResponse {
@@ -83,6 +85,24 @@ export interface RepairRequest {
   createdAt: string;
   updatedAt: string;
   statusHistory: RepairStatusHistory[];
+  productName?: string | null;
+  serviceCenterId?: number | null;
+  serviceCenterName?: string | null;
+  isRepairOnly?: boolean;
+  isChargeable?: boolean;
+  laborCost?: number;
+  hasFeedback?: boolean;
+  hasInvoice?: boolean;
+}
+
+export interface RepairRequestAttachment {
+  id: number;
+  fileName: string;
+  contentType: string;
+  fileSize: number;
+  uploadedAt: string;
+  uploadedById: number;
+  isAvailable?: boolean;
 }
 
 export interface RepairRequestAttachment {
@@ -175,6 +195,20 @@ export interface Feedback {
   customerId: number;
   customerName: string;
   rating: number;
+  technicianId?: number | null;
+  technicianName?: string | null;
   comment?: string | null;
   createdAt: string;
+}
+
+export interface TechnicianPerformance {
+  id: number;
+  fullName: string;
+  serviceCenterId: number | null;
+  serviceCenterName: string | null;
+  averageRating: number | null;
+  ratingCount: number;
+  openJobs: number;
+  completedJobs: number;
+  score: number;
 }

@@ -57,7 +57,8 @@ public sealed class RepairRequestAttachmentService(
             UploadedAt = DateTime.UtcNow
         };
         dbContext.RepairRequestAttachments.Add(attachment);
-        await dbContext.SaveChangesAsync(ct);
+        try { await dbContext.SaveChangesAsync(ct); }
+        catch { dbContext.Entry(attachment).State = EntityState.Detached; DeleteIfExists(relative); throw; }
         logger.LogInformation("Attachment {Name} saved for RR {Id}", safeName, repairRequestId);
         return attachment;
     }
@@ -129,14 +130,25 @@ public sealed class RepairRequestAttachmentService(
             throw new FileValidationException($"Content type does not match extension '{ext}'.");
         }
 
-        var signature = GetExpectedSignature(ext);
-        if (signature is null) return;
-
-        await using var stream = file.OpenReadStream();
-        var header = new byte[signature.Length];
-        var bytesRead = await stream.ReadAsync(header.AsMemory(), cancellationToken);
-        if (bytesRead != header.Length || !header.AsSpan().SequenceEqual(signature))
+        if (!await HasValidSignatureAsync(file, ext, cancellationToken))
             throw new FileValidationException($"File content does not match extension '{ext}'.");
+    }
+
+    internal static async Task<bool> HasValidSignatureAsync(IFormFile file, string extension, CancellationToken ct)
+    {
+        var signature = GetExpectedSignature(extension);
+        if (signature is null) return false;
+        var header = new byte[extension == ".webp" ? 12 : signature.Length];
+        await using var stream = file.OpenReadStream();
+        var count = 0;
+        while (count < header.Length)
+        {
+            var read = await stream.ReadAsync(header.AsMemory(count), ct);
+            if (read == 0) break;
+            count += read;
+        }
+        if (count != header.Length || !header.AsSpan(0, signature.Length).SequenceEqual(signature)) return false;
+        return extension != ".webp" || header.AsSpan(8, 4).SequenceEqual("WEBP"u8);
     }
 
     private static byte[]? GetExpectedSignature(string extension) => extension switch
@@ -144,21 +156,26 @@ public sealed class RepairRequestAttachmentService(
         ".jpg" or ".jpeg" => [0xFF, 0xD8, 0xFF],
         ".png" => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A],
         ".pdf" => [0x25, 0x50, 0x44, 0x46, 0x2D],
+        ".gif" => [0x47, 0x49, 0x46, 0x38],
+        ".webp" => [0x52, 0x49, 0x46, 0x46],
         _ => null
     };
 
-    private static string? GetExpectedContentType(string extension) => extension switch
+    internal static string? GetExpectedContentType(string extension) => extension switch
     {
         ".jpg" or ".jpeg" => "image/jpeg",
         ".png" => "image/png",
         ".pdf" => "application/pdf",
+        ".gif" => "image/gif",
+        ".webp" => "image/webp",
         _ => null
     };
 
     private static string Sanitize(string name)
     {
-        var f = Path.GetFileName(name);
+        var f = Path.GetFileName(name.Replace('\\', '/'));
         foreach (var c in Path.GetInvalidFileNameChars()) f = f.Replace(c, '_');
+        if (f.Length > 180) f = f[..160] + Path.GetExtension(f);
         return string.IsNullOrWhiteSpace(f) ? "file" : f;
     }
 }

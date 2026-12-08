@@ -2,12 +2,11 @@ import { useEffect, useState } from 'react';
 import { format } from 'date-fns';
 import { Receipt, Plus, Search } from 'lucide-react';
 import { api, getErrorMessage } from '../api/client';
+import { getRepairRequests } from '../api/lists';
 import { Alert, Button, Input, Modal, PageHeader, Select } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
 import { useAuthStore } from '../store/authStore';
-import type { Invoice, Payment, PaymentMethod } from '../types';
-import { TableColumnSettings } from '../components/TableColumnSettings';
-import { SortHeader } from '../components/SortHeader';
+import type { Invoice, Payment, PaymentMethod, RepairRequest } from '../types';
 
 function mapInvoice(d: any): Invoice {
   return {
@@ -63,22 +62,12 @@ export default function InvoicesPage() {
   const [pageSize, setPageSize] = useState(10);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
-  const [sortBy, setSortBy] = useState('issuedAt');
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
-
-  const toggleSort = (column: string) => {
-    setSortDir((direction) =>
-      sortBy === column
-        ? direction === 'asc' ? 'desc' : 'asc'
-        : 'asc'
-    );
-    setSortBy(column);
-    setPage(1);
-  };
 
   const [createOpen, setCreateOpen] = useState(false);
   const [repairRequestId, setRepairRequestId] = useState('');
-  const [laborTotal, setLaborTotal] = useState('');
+  const [eligible, setEligible] = useState<RepairRequest[]>([]);
+  const [loadingEligible, setLoadingEligible] = useState(false);
+  const selected = eligible.find(r => String(r.id) === repairRequestId);
   const [saving, setSaving] = useState(false);
 
   const [payInvoice, setPayInvoice] = useState<Invoice | null>(null);
@@ -90,9 +79,7 @@ export default function InvoicesPage() {
   const load = async (p = page, size = pageSize) => {
     try {
       if (isCustomer) {
-        const { data } = await api.get('/api/invoices/my', {
-          params: { sortBy, sortDir },
-        });
+        const { data } = await api.get('/api/invoices/my');
         const list = (Array.isArray(data) ? data : []).map(mapInvoice);
         setItems(list);
         setTotalCount(list.length);
@@ -105,8 +92,7 @@ export default function InvoicesPage() {
             status: status || undefined,
             pageNumber: p,
             pageSize: size,
-            sortBy,
-            sortDir,
+            sortDir: 'desc',
           },
         });
         const parsed = parsePaged(data, mapInvoice);
@@ -124,7 +110,7 @@ export default function InvoicesPage() {
 
   useEffect(() => {
     load(page, pageSize);
-  }, [page, pageSize, appliedKeyword, status, isCustomer, sortBy, sortDir]);
+  }, [page, pageSize, appliedKeyword, status, isCustomer]);
 
   const openPay = async (invoice: Invoice) => {
     setPayInvoice(invoice);
@@ -141,17 +127,22 @@ export default function InvoicesPage() {
     }
   };
 
+  const openCreate = async () => {
+    setCreateOpen(true); setRepairRequestId(''); setEligible([]); setLoadingEligible(true);
+    try { setEligible((await getRepairRequests()).filter(r => !r.hasInvoice && ['Completed','Returned'].includes(r.status))); }
+    catch (err) { setError(getErrorMessage(err)); } finally { setLoadingEligible(false); }
+  };
+
   const onCreate = async () => {
+    if (!selected) return;
     setSaving(true);
     try {
       await api.post('/api/invoices', {
         repairRequestId: Number(repairRequestId),
-        partsTotal: -1,
-        laborTotal: Number(laborTotal || 0),
+
       });
       setCreateOpen(false);
       setRepairRequestId('');
-      setLaborTotal('');
       await load(1, pageSize);
     } catch (err) {
       setError(getErrorMessage(err));
@@ -186,7 +177,7 @@ export default function InvoicesPage() {
         subtitle={isCustomer ? 'Hóa đơn sửa chữa của bạn' : 'Tạo hóa đơn và ghi nhận thanh toán'}
         actions={
           canBill ? (
-            <Button icon={<Plus size={16} />} onClick={() => setCreateOpen(true)}>
+            <Button icon={<Plus size={16} />} onClick={openCreate}>
               Tạo hóa đơn
             </Button>
           ) : undefined
@@ -221,39 +212,22 @@ export default function InvoicesPage() {
         </div>
       )}
       <div className="card overflow-x-auto">
-        <TableColumnSettings
-          tableId="invoices"
-          columns={[
-            { key: 'repairRequest', label: 'Phiếu', width: 120 },
-            { key: 'invoiceNumber', label: 'Số hóa đơn', width: 190 },
-            ...(!isCustomer ? [{ key: 'customer', label: 'Khách hàng', width: 200 }] : []),
-            { key: 'total', label: 'Tổng tiền', width: 160 },
-            { key: 'status', label: 'Trạng thái', width: 150 },
-            { key: 'issuedAt', label: 'Ngày lập', width: 190 },
-            ...(canBill ? [{ key: 'actions', label: 'Thao tác', width: 180, hideable: false }] : []),
-          ]}
-        />
-        <table className="w-full text-sm" data-column-table="invoices">
+        <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-slate-500 border-b">
-              <SortHeader label="Phiếu" column="repairRequestId" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              <SortHeader label="Số HĐ" column="invoiceNumber" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              {!isCustomer && (
-                <SortHeader label="Khách hàng" column="customerName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              )}
-              <SortHeader label="Tổng" column="totalAmount" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              <SortHeader label="Trạng thái" column="status" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              <SortHeader label="Ngày lập" column="issuedAt" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <th className="px-4 py-3">Số HĐ</th>
+              <th className="px-4 py-3">Phiếu</th>
+              <th className="px-4 py-3">Khách</th>
+              <th className="px-4 py-3">Tổng</th>
+              <th className="px-4 py-3">Trạng thái</th>
+              <th className="px-4 py-3">Ngày lập</th>
               {canBill && <th className="px-4 py-3" />}
             </tr>
           </thead>
           <tbody>
             {items.length === 0 && (
               <tr>
-                <td
-                  colSpan={5 + (isCustomer ? 0 : 1) + (canBill ? 1 : 0)}
-                  className="px-4 py-10 text-center text-slate-400"
-                >
+                <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
                   <Receipt className="mx-auto mb-2" size={20} />
                   Chưa có hóa đơn
                 </td>
@@ -261,11 +235,9 @@ export default function InvoicesPage() {
             )}
             {items.map((inv) => (
               <tr key={inv.id} className="border-b border-slate-100">
-                <td className="px-4 py-3">#{inv.repairRequestId}</td>
                 <td className="px-4 py-3 font-medium">{inv.invoiceNumber}</td>
-                {!isCustomer && (
-                  <td className="px-4 py-3">{inv.customerName || '—'}</td>
-                )}
+                <td className="px-4 py-3">#{inv.repairRequestId}</td>
+                <td className="px-4 py-3">{inv.customerName || '—'}</td>
                 <td className="px-4 py-3">{money(inv.totalAmount)}</td>
                 <td className="px-4 py-3">{statusLabel[inv.status] || inv.status}</td>
                 <td className="px-4 py-3">{format(new Date(inv.issuedAt), 'dd/MM/yyyy HH:mm')}</td>
@@ -300,14 +272,15 @@ export default function InvoicesPage() {
         footer={
           <>
             <Button variant="secondary" onClick={() => setCreateOpen(false)}>Hủy</Button>
-            <Button loading={saving} onClick={onCreate}>Lưu</Button>
+            <Button loading={saving} disabled={!selected || loadingEligible} onClick={onCreate}>Lưu</Button>
           </>
         }
       >
         <div className="space-y-3">
-          <Input label="Mã phiếu sửa chữa" value={repairRequestId} onChange={(e) => setRepairRequestId(e.target.value)} required />
-          <Input label="Tiền công (VND)" type="number" min="0" value={laborTotal} onChange={(e) => setLaborTotal(e.target.value)} />
-          <p className="text-xs text-slate-500">Tiền linh kiện lấy tự động từ phiếu. Mỗi phiếu chỉ có một hóa đơn.</p>
+          <Select label="Phiếu đã hoàn tất, chưa lập hóa đơn" value={repairRequestId} onValueChange={setRepairRequestId} options={[{value:"",label: loadingEligible ? "Đang tải..." : "Chọn phiếu"}, ...eligible.map(r => ({value:String(r.id),label:`#${r.id} — ${r.productName || "Thiết bị"} — ${r.customerName}`}))]} />
+          {selected && <p className="text-sm">{selected.isChargeable ? `Tiền công: ${money(selected.laborCost || 0)}` : "Bảo hành miễn phí"}</p>}
+          {!loadingEligible && eligible.length === 0 && <p className="text-sm text-slate-500">Không có phiếu đủ điều kiện lập hóa đơn.</p>}
+          <p className="text-xs text-slate-500">Tiền công và linh kiện lấy từ phiếu. Chỉnh tiền công tại Yêu cầu sửa chữa → Chi phí trước khi lập hóa đơn.</p>
         </div>
       </Modal>
       <Modal
