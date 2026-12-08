@@ -37,6 +37,12 @@ public sealed class ServiceCentersController(AppDbContext dbContext) : Controlle
             "address" => query.IsDescending
                 ? centers.OrderByDescending(c => c.Address).ThenByDescending(c => c.Id)
                 : centers.OrderBy(c => c.Address).ThenBy(c => c.Id),
+            "phone" => query.IsDescending
+                ? centers.OrderByDescending(c => c.Phone).ThenByDescending(c => c.Id)
+                : centers.OrderBy(c => c.Phone).ThenBy(c => c.Id),
+            "status" or "isactive" => query.IsDescending
+                ? centers.OrderByDescending(c => c.IsActive).ThenByDescending(c => c.Id)
+                : centers.OrderBy(c => c.IsActive).ThenBy(c => c.Id),
 
             "created" or "createdat" => query.IsDescending
                 ? centers.OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.Id)

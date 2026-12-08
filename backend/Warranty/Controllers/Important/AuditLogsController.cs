@@ -52,11 +52,19 @@ public sealed class AuditLogsController(AppDbContext dbContext) : ControllerBase
                 log.EntityName.ToLower() == normalizedEntity);
         }
 
+        logs = (query.SortBy?.ToLowerInvariant()) switch
+        {
+            "username" or "user" => query.IsDescending ? logs.OrderByDescending(log => log.UserName).ThenByDescending(log => log.Id) : logs.OrderBy(log => log.UserName).ThenBy(log => log.Id),
+            "action" => query.IsDescending ? logs.OrderByDescending(log => log.Action).ThenByDescending(log => log.Id) : logs.OrderBy(log => log.Action).ThenBy(log => log.Id),
+            "entity" or "entityname" => query.IsDescending ? logs.OrderByDescending(log => log.EntityName).ThenByDescending(log => log.Id) : logs.OrderBy(log => log.EntityName).ThenBy(log => log.Id),
+            "entityid" => query.IsDescending ? logs.OrderByDescending(log => log.EntityId).ThenByDescending(log => log.Id) : logs.OrderBy(log => log.EntityId).ThenBy(log => log.Id),
+            "id" => query.IsDescending ? logs.OrderByDescending(log => log.Id) : logs.OrderBy(log => log.Id),
+            _ => query.IsDescending ? logs.OrderByDescending(log => log.CreatedAt).ThenByDescending(log => log.Id) : logs.OrderBy(log => log.CreatedAt).ThenBy(log => log.Id)
+        };
+
         var totalCount = await logs.CountAsync(cancellationToken);
 
         var items = await logs
-            .OrderByDescending(log => log.CreatedAt)
-            .ThenByDescending(log => log.Id)
             .Skip(query.Skip)
             .Take(query.Take)
             .ToListAsync(cancellationToken);

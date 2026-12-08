@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { GripVertical, RotateCcw, SlidersHorizontal } from 'lucide-react';
 
 export type TableColumn = {
   key: string;
@@ -19,7 +19,7 @@ type Props = {
 };
 
 const MIN_WIDTH = 10;
-const MAX_WIDTH = 500;
+const MAX_WIDTH = 700;
 
 function getDefaults(columns: TableColumn[]) {
   return Object.fromEntries(
@@ -28,6 +28,10 @@ function getDefaults(columns: TableColumn[]) {
       { visible: true, width: column.width },
     ])
   ) as Record<string, ColumnPreference>;
+}
+
+function getDefaultOrder(columns: TableColumn[]) {
+  return columns.map((column) => column.key);
 }
 
 function loadPreferences(tableId: string, columns: TableColumn[]) {
@@ -66,10 +70,33 @@ function loadPreferences(tableId: string, columns: TableColumn[]) {
   }
 }
 
+function loadOrder(tableId: string, columns: TableColumn[]) {
+  const defaults = getDefaultOrder(columns);
+  try {
+    if (typeof window === 'undefined') return defaults;
+    const saved = localStorage.getItem(`table-column-order-${tableId}`);
+    if (!saved) return defaults;
+    const parsed: unknown = JSON.parse(saved);
+    if (!Array.isArray(parsed)) return defaults;
+
+    const valid = parsed.filter(
+      (key): key is string =>
+        typeof key === 'string' && defaults.includes(key)
+    );
+    return [...valid, ...defaults.filter((key) => !valid.includes(key))];
+  } catch {
+    return defaults;
+  }
+}
+
 export function TableColumnSettings({ tableId, columns }: Props) {
   const [preferences, setPreferences] = useState(() =>
     loadPreferences(tableId, columns)
   );
+  const [columnOrder, setColumnOrder] = useState(() =>
+    loadOrder(tableId, columns)
+  );
+  const [draggedKey, setDraggedKey] = useState<string | null>(null);
 
   useEffect(() => {
     localStorage.setItem(
@@ -77,6 +104,21 @@ export function TableColumnSettings({ tableId, columns }: Props) {
       JSON.stringify(preferences)
     );
   }, [tableId, preferences]);
+
+  useEffect(() => {
+    localStorage.setItem(
+      `table-column-order-${tableId}`,
+      JSON.stringify(columnOrder)
+    );
+  }, [tableId, columnOrder]);
+
+  const orderedColumns = useMemo(() => {
+    const byKey = new Map<string, TableColumn>();
+    columns.forEach((column) => byKey.set(column.key, column));
+    return columnOrder
+      .map((key) => byKey.get(key))
+      .filter((column): column is TableColumn => Boolean(column));
+  }, [columns, columnOrder]);
 
   const updateColumn = (key: string, changes: Partial<ColumnPreference>) => {
     setPreferences((previous) => ({
@@ -88,9 +130,25 @@ export function TableColumnSettings({ tableId, columns }: Props) {
     }));
   };
 
+  const moveColumn = (targetKey: string) => {
+    if (!draggedKey || draggedKey === targetKey) return;
+    setColumnOrder((previous) => {
+      const next = [...previous];
+      const from = next.indexOf(draggedKey);
+      const to = next.indexOf(targetKey);
+      if (from < 0 || to < 0) return previous;
+      next.splice(from, 1);
+      next.splice(to, 0, draggedKey);
+      return next;
+    });
+    setDraggedKey(null);
+  };
+
   const reset = () => {
     setPreferences(getDefaults(columns));
+    setColumnOrder(getDefaultOrder(columns));
     localStorage.removeItem(`table-columns-${tableId}`);
+    localStorage.removeItem(`table-column-order-${tableId}`);
   };
 
   const visibleWidth = columns.reduce(
@@ -99,20 +157,70 @@ export function TableColumnSettings({ tableId, columns }: Props) {
     0
   );
 
+  const orderByKey = Object.fromEntries(
+    columnOrder.map((key, index) => [key, index + 1])
+  ) as Record<string, number>;
+
+  const actionCellRules = columns
+    .map((column, index) => {
+      if (!['action', 'actions'].includes(column.key.toLowerCase())) return '';
+      const position = index + 1;
+      return `
+        table[data-column-table="${tableId}"] td:not([colspan]):nth-child(${position}) {
+          display: flex !important;
+          flex-wrap: wrap !important;
+          align-items: center;
+          align-content: flex-start;
+          justify-content: flex-start;
+          gap: 6px;
+          white-space: normal !important;
+          height: auto;
+          min-height: 52px;
+          overflow-wrap: anywhere;
+        }
+        table[data-column-table="${tableId}"] td:not([colspan]):nth-child(${position}) > * {
+          display: flex !important;
+          flex-direction: row;
+          flex-wrap: wrap !important;
+          align-items: center;
+          justify-content: flex-start !important;
+          gap: 6px;
+          width: 100%;
+          min-width: 0;
+          margin-left: 0 !important;
+          margin-right: 0 !important;
+          white-space: normal !important;
+        }
+        table[data-column-table="${tableId}"] td:not([colspan]):nth-child(${position}) > * > * {
+          flex: 0 1 auto;
+          min-width: 0;
+          max-width: 100%;
+          white-space: normal !important;
+          overflow-wrap: anywhere;
+        }
+        table[data-column-table="${tableId}"] th:nth-child(${position}) {
+          white-space: normal;
+        }
+      `;
+    })
+    .join('\\n');
+
   const cssRules = columns.map((column, index) => {
     const position = index + 1;
     const selector =
       `table[data-column-table="${tableId}"] th:nth-child(${position}), ` +
-      `table[data-column-table="${tableId}"] td:nth-child(${position})`;
+      `table[data-column-table="${tableId}"] td:not([colspan]):nth-child(${position})`;
     const preference = preferences[column.key];
+    const order = orderByKey[column.key] ?? position;
 
     if (!preference?.visible) {
       return `
         ${selector} {
-          visibility: collapse !important;
+          display: none !important;
           width: 0 !important;
           min-width: 0 !important;
           max-width: 0 !important;
+          flex: 0 0 0 !important;
           padding-left: 0 !important;
           padding-right: 0 !important;
         }
@@ -121,9 +229,12 @@ export function TableColumnSettings({ tableId, columns }: Props) {
 
     return `
       ${selector} {
+        order: ${order};
         width: ${preference.width}px;
         min-width: ${preference.width}px;
         max-width: ${preference.width}px;
+        flex: 0 0 ${preference.width}px;
+        box-sizing: border-box;
       }
     `;
   }).join('\n');
@@ -133,11 +244,33 @@ export function TableColumnSettings({ tableId, columns }: Props) {
       <style>
         {`
           table[data-column-table="${tableId}"] {
-            table-layout: fixed;
-            width: 100%;
-            min-width: ${visibleWidth}px;
+            display: block;
+            table-layout: auto;
+            width: max-content;
+            min-width: max(100%, ${visibleWidth}px);
+          }
+          table[data-column-table="${tableId}"] thead,
+          table[data-column-table="${tableId}"] tbody {
+            display: block;
+          }
+          table[data-column-table="${tableId}"] tr {
+            display: flex;
+            width: max-content;
+            min-width: 100%;
+          }
+          table[data-column-table="${tableId}"] th,
+          table[data-column-table="${tableId}"] td {
+            display: block;
+            flex-shrink: 0;
+          }
+          table[data-column-table="${tableId}"] td[colspan] {
+            order: 0 !important;
+            flex: 1 0 100% !important;
+            width: 100% !important;
+            max-width: none !important;
           }
           ${cssRules}
+          ${actionCellRules}
         `}
       </style>
 
@@ -152,7 +285,7 @@ export function TableColumnSettings({ tableId, columns }: Props) {
             <div className="flex items-center justify-between mb-3">
               <div>
                 <h3 className="font-semibold text-slate-800">Tùy chỉnh bảng</h3>
-                <p className="text-xs text-slate-400 mt-1">Ẩn/hiện và thay đổi kích thước cột</p>
+                <p className="text-xs text-slate-400 mt-1">Kéo để đổi vị trí, ẩn/hiện và chỉnh độ rộng cột</p>
               </div>
               <button
                 type="button"
@@ -164,13 +297,22 @@ export function TableColumnSettings({ tableId, columns }: Props) {
               </button>
             </div>
 
-            <div className="space-y-4">
-              {columns.map((column) => {
+            <div className="space-y-3">
+              {orderedColumns.map((column) => {
                 const preference = preferences[column.key];
                 return (
-                  <div key={column.key} className="border-b border-slate-100 pb-3 last:border-0">
+                  <div
+                    key={column.key}
+                    draggable
+                    onDragStart={() => setDraggedKey(column.key)}
+                    onDragOver={(event) => event.preventDefault()}
+                    onDrop={() => moveColumn(column.key)}
+                    onDragEnd={() => setDraggedKey(null)}
+                    className={`border-b border-slate-100 pb-3 last:border-0 rounded ${draggedKey === column.key ? 'opacity-40' : ''}`}
+                  >
                     <div className="flex items-center justify-between gap-2">
                       <label className="flex items-center gap-2 text-sm font-medium text-slate-700">
+                        <GripVertical size={16} className="cursor-grab text-slate-400" />
                         <input
                           type="checkbox"
                           checked={preference?.visible ?? true}
@@ -204,7 +346,7 @@ export function TableColumnSettings({ tableId, columns }: Props) {
             </div>
 
             <p className="text-xs text-slate-400 mt-3">
-              Cấu hình được lưu riêng cho từng bảng trên trình duyệt này.
+              Thứ tự, độ rộng (tối thiểu 10px) và trạng thái cột được lưu riêng cho từng bảng trên trình duyệt này.
             </p>
           </div>
         </details>

@@ -74,6 +74,12 @@ public sealed class RepairRequestsController(
             "description" => query.IsDescending
                 ? requests.OrderByDescending(r => r.Description).ThenByDescending(r => r.Id)
                 : requests.OrderBy(r => r.Description).ThenBy(r => r.Id),
+            "product" or "productname" or "device" => query.IsDescending
+                ? requests.OrderByDescending(r => r.WarrantyCard.Product.Name).ThenByDescending(r => r.Id)
+                : requests.OrderBy(r => r.WarrantyCard.Product.Name).ThenBy(r => r.Id),
+            "servicecenter" or "servicecentername" => query.IsDescending
+                ? requests.OrderByDescending(r => r.ServiceCenter!.Name).ThenByDescending(r => r.Id)
+                : requests.OrderBy(r => r.ServiceCenter!.Name).ThenBy(r => r.Id),
             "technician" or "technicianname" => query.IsDescending
                 ? requests.OrderByDescending(r => r.Technician!.FullName).ThenByDescending(r => r.Id)
                 : requests.OrderBy(r => r.Technician!.FullName).ThenBy(r => r.Id),

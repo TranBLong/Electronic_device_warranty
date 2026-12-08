@@ -298,13 +298,15 @@ export default function UsersPage() {
         <TableColumnSettings
           tableId="users"
           columns={[
-            { key: 'fullName', label: 'Họ tên', width: 190 },
+            { key: 'fullName', label: 'Họ tên', width: 220 },
             { key: 'email', label: 'Email', width: 230 },
             { key: 'phone', label: 'Số điện thoại', width: 150 },
             { key: 'role', label: 'Vai trò', width: 130 },
+            { key: 'serviceCenter', label: 'Cơ sở', width: 180 },
+            { key: 'performance', label: 'Đánh giá KT', width: 180 },
             { key: 'status', label: 'Trạng thái', width: 130 },
             { key: 'createdAt', label: 'Ngày tạo', width: 150 },
-            { key: 'actions', label: 'Thao tác', width: 160, hideable: false },
+            { key: 'actions', label: 'Thao tác', width: 180, hideable: false },
           ]}
         />
         <table className="data-table" data-column-table="users">
@@ -312,11 +314,11 @@ export default function UsersPage() {
             <tr>
               <SortHeader label="Họ tên" column="fullname" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Email" column="email" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              <th>SĐT</th>
+              <SortHeader label="SĐT" column="phone" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Vai trò" column="role" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              <th>Cơ sở</th>
-              <th>Đánh giá KT</th>
-              <th>Trạng thái</th>
+              <SortHeader label="Cơ sở" column="serviceCenterName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Đánh giá KT" column="performance" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Trạng thái" column="status" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Ngày tạo" column="createdAt" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <th className="text-right">Thao tác</th>
             </tr>

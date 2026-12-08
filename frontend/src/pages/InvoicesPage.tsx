@@ -5,6 +5,8 @@ import { api, getErrorMessage } from '../api/client';
 import { getRepairRequests } from '../api/lists';
 import { Alert, Button, Input, Modal, PageHeader, Select } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
+import { SortHeader } from '../components/SortHeader';
+import { TableColumnSettings } from '../components/TableColumnSettings';
 import { useAuthStore } from '../store/authStore';
 import type { Invoice, Payment, PaymentMethod, RepairRequest } from '../types';
 
@@ -62,6 +64,8 @@ export default function InvoicesPage() {
   const [pageSize, setPageSize] = useState(10);
   const [totalPages, setTotalPages] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
+  const [sortBy, setSortBy] = useState('issuedAt');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
   const [createOpen, setCreateOpen] = useState(false);
   const [repairRequestId, setRepairRequestId] = useState('');
@@ -92,7 +96,8 @@ export default function InvoicesPage() {
             status: status || undefined,
             pageNumber: p,
             pageSize: size,
-            sortDir: 'desc',
+            sortBy,
+            sortDir,
           },
         });
         const parsed = parsePaged(data, mapInvoice);
@@ -110,7 +115,15 @@ export default function InvoicesPage() {
 
   useEffect(() => {
     load(page, pageSize);
-  }, [page, pageSize, appliedKeyword, status, isCustomer]);
+  }, [page, pageSize, appliedKeyword, status, isCustomer, sortBy, sortDir]);
+
+  const toggleSort = (column: string) => {
+    setSortDir((direction) => sortBy === column
+      ? (direction === 'asc' ? 'desc' : 'asc')
+      : 'asc');
+    setSortBy(column);
+    setPage(1);
+  };
 
   const openPay = async (invoice: Invoice) => {
     setPayInvoice(invoice);
@@ -212,22 +225,34 @@ export default function InvoicesPage() {
         </div>
       )}
       <div className="card overflow-x-auto">
-        <table className="w-full text-sm">
+        <TableColumnSettings
+          tableId="invoices"
+          columns={[
+            { key: 'invoiceNumber', label: 'Số hóa đơn', width: 180 },
+            { key: 'repairRequest', label: 'Phiếu sửa chữa', width: 120 },
+            { key: 'customer', label: 'Khách hàng', width: 200 },
+            { key: 'total', label: 'Tổng tiền', width: 160 },
+            { key: 'status', label: 'Trạng thái', width: 150 },
+            { key: 'issuedAt', label: 'Ngày lập', width: 190 },
+            ...(canBill ? [{ key: 'actions', label: 'Thao tác', width: 160, hideable: false }] : []),
+          ]}
+        />
+        <table className="w-full text-sm" data-column-table="invoices">
           <thead>
             <tr className="text-left text-slate-500 border-b">
-              <th className="px-4 py-3">Số HĐ</th>
-              <th className="px-4 py-3">Phiếu</th>
-              <th className="px-4 py-3">Khách</th>
-              <th className="px-4 py-3">Tổng</th>
-              <th className="px-4 py-3">Trạng thái</th>
-              <th className="px-4 py-3">Ngày lập</th>
+              <SortHeader label="Số HĐ" column="invoiceNumber" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Phiếu" column="repairRequestId" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Khách" column="customerName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Tổng" column="totalAmount" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Trạng thái" column="status" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Ngày lập" column="issuedAt" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               {canBill && <th className="px-4 py-3" />}
             </tr>
           </thead>
           <tbody>
             {items.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
+                <td colSpan={canBill ? 7 : 6} className="px-4 py-10 text-center text-slate-400">
                   <Receipt className="mx-auto mb-2" size={20} />
                   Chưa có hóa đơn
                 </td>

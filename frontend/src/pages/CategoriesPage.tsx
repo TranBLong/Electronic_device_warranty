@@ -214,6 +214,7 @@ export default function CategoriesPage() {
             onChange={(e) => { setSortBy(e.target.value); setPage(1); }}
           >
             <option value="name">Tên</option>
+            <option value="description">Mô tả</option>
             <option value="createdAt">Ngày tạo</option>
             <option value="id">ID</option>
           </select>

@@ -45,7 +45,16 @@ public sealed class InvoicesController(AppDbContext db) : ControllerBase
                     .ToLower().Contains(term));
         }
 
-        q = q.OrderByDescending(i => i.IssuedAt);
+        q = (query.SortBy?.ToLowerInvariant()) switch
+        {
+            "invoicenumber" => query.IsDescending ? q.OrderByDescending(i => i.InvoiceNumber).ThenByDescending(i => i.Id) : q.OrderBy(i => i.InvoiceNumber).ThenBy(i => i.Id),
+            "repairrequestid" => query.IsDescending ? q.OrderByDescending(i => i.RepairRequestId).ThenByDescending(i => i.Id) : q.OrderBy(i => i.RepairRequestId).ThenBy(i => i.Id),
+            "customername" => query.IsDescending ? q.OrderByDescending(i => i.RepairRequest.WarrantyCard.Customer.FullName).ThenByDescending(i => i.Id) : q.OrderBy(i => i.RepairRequest.WarrantyCard.Customer.FullName).ThenBy(i => i.Id),
+            "totalamount" => query.IsDescending ? q.OrderByDescending(i => i.TotalAmount).ThenByDescending(i => i.Id) : q.OrderBy(i => i.TotalAmount).ThenBy(i => i.Id),
+            "status" => query.IsDescending ? q.OrderByDescending(i => i.Status).ThenByDescending(i => i.Id) : q.OrderBy(i => i.Status).ThenBy(i => i.Id),
+            "id" => query.IsDescending ? q.OrderByDescending(i => i.Id) : q.OrderBy(i => i.Id),
+            _ => query.IsDescending ? q.OrderByDescending(i => i.IssuedAt).ThenByDescending(i => i.Id) : q.OrderBy(i => i.IssuedAt).ThenBy(i => i.Id)
+        };
 
         var total = await q.CountAsync(ct);
 
