@@ -22,15 +22,31 @@ export function Pagination({
   onPageSizeChange,
 }: Props) {
   const [sizeInput, setSizeInput] = useState(String(pageSize));
+  const [pageInput, setPageInput] = useState(String(page));
 
   useEffect(() => {
     setSizeInput(String(pageSize));
   }, [pageSize]);
 
+  useEffect(() => {
+    setPageInput(String(page));
+  }, [page]);
+
   if (totalCount <= 0) return null;
 
   const from = (page - 1) * pageSize + 1;
   const to = Math.min(page * pageSize, totalCount);
+
+  const applyPageNumber = () => {
+    const parsed = Number(pageInput);
+    if (!Number.isFinite(parsed)) {
+      setPageInput(String(page));
+      return;
+    }
+    const nextPage = Math.min(Math.max(1, Math.floor(parsed)), Math.max(1, totalPages));
+    setPageInput(String(nextPage));
+    if (nextPage !== page) onPageChange(nextPage);
+  };
 
   const applyPageSize = () => {
     if (!onPageSizeChange) return;
@@ -105,6 +121,30 @@ export function Pagination({
         <span className="text-sm text-slate-600 tabular-nums px-1">
           {page} / {Math.max(1, totalPages)}
         </span>
+
+        <label className="flex items-center gap-1 text-sm text-slate-600">
+          <span>Đến trang:</span>
+          <input
+            type="number"
+            min={1}
+            max={Math.max(1, totalPages)}
+            step={1}
+            className="input py-1.5 text-sm w-16"
+            value={pageInput}
+            aria-label="Số trang muốn đến"
+            onChange={(e) => setPageInput(e.target.value)}
+            onBlur={applyPageNumber}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                applyPageNumber();
+                e.currentTarget.blur();
+              }
+            }}
+          />
+          <button type="button" className="btn-secondary py-1.5 px-2 text-sm" onClick={applyPageNumber}>
+            Đến
+          </button>
+        </label>
 
         <button
           type="button"
