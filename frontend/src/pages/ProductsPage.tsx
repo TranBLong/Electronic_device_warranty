@@ -258,7 +258,7 @@ export default function ProductsPage() {
               <SortHeader label="Model" column="model" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Serial" column="serial" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="BH (tháng)" column="warranty" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              <th>Danh mục</th>
+              <SortHeader label="Danh mục" column="categoryName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <th className="text-right">Thao tác</th>
             </tr>
           </thead>
