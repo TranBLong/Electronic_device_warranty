@@ -161,6 +161,36 @@ export function TableColumnSettings({ tableId, columns }: Props) {
     columnOrder.map((key, index) => [key, index + 1])
   ) as Record<string, number>;
 
+  const actionCellRules = columns
+    .map((column, index) => {
+      if (!['action', 'actions'].includes(column.key.toLowerCase())) return '';
+      const position = index + 1;
+      return `
+        table[data-column-table="${tableId}"] td:not([colspan]):nth-child(${position}) {
+          display: flex !important;
+          flex-wrap: wrap !important;
+          align-items: center;
+          align-content: flex-start;
+          justify-content: flex-start;
+          gap: 6px;
+          white-space: normal !important;
+          height: auto;
+          min-height: 52px;
+          overflow-wrap: anywhere;
+        }
+        table[data-column-table="${tableId}"] td:not([colspan]):nth-child(${position}) > * {
+          margin-left: 0 !important;
+          margin-right: 0 !important;
+          flex: 0 0 auto;
+          max-width: 100%;
+        }
+        table[data-column-table="${tableId}"] th:nth-child(${position}) {
+          white-space: normal;
+        }
+      `;
+    })
+    .join('\\n');
+
   const cssRules = columns.map((column, index) => {
     const position = index + 1;
     const selector =
@@ -226,6 +256,7 @@ export function TableColumnSettings({ tableId, columns }: Props) {
             max-width: none !important;
           }
           ${cssRules}
+          ${actionCellRules}
         `}
       </style>
 
