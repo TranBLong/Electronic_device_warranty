@@ -258,18 +258,8 @@ export default function ProfilePage() {
         <h3 className="font-semibold text-slate-800 flex items-center gap-2">
           <Lock size={18} className="text-slate-600" /> Đổi mật khẩu
         </h3>
-        <div>
-          <label className="label">Mật khẩu hiện tại</label>
-          <input
-            className="input"
-            type="password"
-            value={pwd.currentPassword}
-            onChange={(e) => setPwd({ ...pwd, currentPassword: e.target.value })}
-            required
-            autoComplete="current-password"
-          />
-        </div>
-        <div className="grid sm:grid-cols-2 gap-4">
+        <div className="space-y-4">
+          {/* Mật khẩu hiện tại */}
           <div>
             <label className="label">Mật khẩu hiện tại</label>
             <input
@@ -281,39 +271,42 @@ export default function ProfilePage() {
               }
               required
               autoComplete="current-password"
+              placeholder="Nhập mật khẩu hiện tại"
             />
           </div>
 
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div>
-              <label className="label">Mật khẩu mới</label>
-              <input
-                className="input"
-                type="password"
-                value={pwd.newPassword}
-                onChange={(e) =>
-                  setPwd({ ...pwd, newPassword: e.target.value })
-                }
-                required
-                minLength={8}
-                autoComplete="new-password"
-              />
-            </div>
+          {/* Mật khẩu mới */}
+          <div>
+            <label className="label">Mật khẩu mới</label>
+            <input
+              className="input"
+              type="password"
+              value={pwd.newPassword}
+              onChange={(e) =>
+                setPwd({ ...pwd, newPassword: e.target.value })
+              }
+              required
+              minLength={8}
+              autoComplete="new-password"
+              placeholder="Nhập mật khẩu mới"
+            />
+          </div>
 
-            <div>
-              <label className="label">Xác nhận mật khẩu mới</label>
-              <input
-                className="input"
-                type="password"
-                value={pwd.confirm}
-                onChange={(e) =>
-                  setPwd({ ...pwd, confirm: e.target.value })
-                }
-                required
-                minLength={8}
-                autoComplete="new-password"
-              />
-            </div>
+          {/* Xác nhận mật khẩu mới */}
+          <div>
+            <label className="label">Xác nhận mật khẩu mới</label>
+            <input
+              className="input"
+              type="password"
+              value={pwd.confirm}
+              onChange={(e) =>
+                setPwd({ ...pwd, confirm: e.target.value })
+              }
+              required
+              minLength={8}
+              autoComplete="new-password"
+              placeholder="Nhập lại mật khẩu mới"
+            />
           </div>
         </div>
           <button type="submit" className="btn-secondary" disabled={pwdLoading}>
