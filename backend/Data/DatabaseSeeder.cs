@@ -15,6 +15,7 @@ public static partial class DatabaseSeeder
             await SeedBulkDemoAsync(dbContext);
             await SeedVietnameseDemoAsync(dbContext);
             await SeedOperationalDemoAsync(dbContext);
+            await SeedRealistic50Async(dbContext);
             return;
         }
 
@@ -343,6 +344,7 @@ public static partial class DatabaseSeeder
         await SeedBulkDemoAsync(dbContext);
         await SeedVietnameseDemoAsync(dbContext);
         await SeedOperationalDemoAsync(dbContext);
+        await SeedRealistic50Async(dbContext);
     }
 
     private static string GenerateRefreshTokenHash() =>

@@ -33,8 +33,15 @@ public sealed class WarrantyApiTests
 
         Assert.Equal(1000, await testDatabase.Context.Users.CountAsync());
         Assert.Equal(326, await testDatabase.Context.Products.CountAsync());
-        Assert.Equal(28, await testDatabase.Context.RepairRequests.CountAsync());
-        Assert.Equal(57, await testDatabase.Context.RepairRequestStatusHistories.CountAsync());
+        Assert.Equal(78, await testDatabase.Context.RepairRequests.CountAsync());
+        Assert.Equal(217, await testDatabase.Context.RepairRequestStatusHistories.CountAsync());
+        Assert.Equal(50, await testDatabase.Context.RepairRequests.CountAsync(request => request.Description.StartsWith("[DEMO50]")));
+        Assert.Equal(50, await testDatabase.Context.Invoices.CountAsync(invoice => invoice.InvoiceNumber.StartsWith("DEMO50-")));
+        Assert.Equal(50, await testDatabase.Context.Payments.CountAsync(payment => payment.Note == "Thanh toan day du hoa don sua chua."));
+        Assert.Equal(50, await testDatabase.Context.Feedbacks.CountAsync(feedback =>
+            feedback.RepairRequest.Description.StartsWith("[DEMO50]")));
+        Assert.Equal(50, await testDatabase.Context.Notifications.CountAsync(notification =>
+            notification.Title.StartsWith("Cap nhat yeu cau sua chua #")));
         Assert.Equal(5, await testDatabase.Context.RefreshTokens.CountAsync());
         Assert.All(await testDatabase.Context.Users.Select(user => user.Id).ToListAsync(), id => Assert.True(id > 0));
         Assert.All(await testDatabase.Context.Products.Select(product => product.Id).ToListAsync(), id => Assert.True(id > 0));
