@@ -673,8 +673,8 @@ export default function RepairRequestsPage() {
             <tr>
               <SortHeader label="ID" column="id" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Khách hàng" column="customer" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              <th>Thiết bị</th>
-              <th>Cơ sở</th>
+              <SortHeader label="Thiết bị" column="productName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Cơ sở" column="serviceCenterName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Trạng thái" column="status" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Kỹ thuật viên" column="technician" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <th className="px-4 py-3 text-right text-xs font-semibold uppercase">Thao tác</th>
