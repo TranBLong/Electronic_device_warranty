@@ -317,7 +317,7 @@ export default function UsersPage() {
               <SortHeader label="SĐT" column="phone" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Vai trò" column="role" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Cơ sở" column="serviceCenterName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              <th>Đánh giá KT</th>
+              <SortHeader label="Đánh giá KT" column="performance" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Trạng thái" column="status" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Ngày tạo" column="createdAt" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <th className="text-right">Thao tác</th>
