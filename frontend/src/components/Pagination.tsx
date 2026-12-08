@@ -125,14 +125,23 @@ export function parsePaged<T>(data: any, mapFn: (d: any) => T) {
     ? data
     : data?.items ?? data?.Items ?? [];
 
+  const page = Number(data?.pageNumber ?? data?.PageNumber ?? 1) || 1;
+  const pageSize = Number(data?.pageSize ?? data?.PageSize ?? 20) || 20;
+  const totalCount = Number(
+    data?.totalCount ??
+    data?.TotalCount ??
+    (Array.isArray(data) ? data.length : raw.length)
+  ) || 0;
+  const suppliedTotalPages = data?.totalPages ?? data?.TotalPages;
+  const totalPages = Number.isFinite(Number(suppliedTotalPages))
+    ? Number(suppliedTotalPages)
+    : Math.ceil(totalCount / pageSize);
+
   return {
-    items: (raw as any[]).map(mapFn),
-    page: data?.pageNumber ?? data?.PageNumber ?? 1,
-    pageSize: data?.pageSize ?? data?.PageSize ?? 20,
-    totalCount:
-      data?.totalCount ??
-      data?.TotalCount ??
-      (Array.isArray(data) ? data.length : raw.length),
-    totalPages: data?.totalPages ?? data?.TotalPages ?? 1,
+    items: (Array.isArray(raw) ? raw : []).map(mapFn),
+    page,
+    pageSize,
+    totalCount,
+    totalPages: Math.max(1, totalPages),
   };
 }
