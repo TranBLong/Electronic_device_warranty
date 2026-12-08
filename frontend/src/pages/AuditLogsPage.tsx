@@ -5,6 +5,7 @@ import { api, getErrorMessage } from '../api/client';
 import { Alert, Button, PageHeader } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
 import { TableColumnSettings } from '../components/TableColumnSettings';
+import { SortHeader } from '../components/SortHeader';
 
 interface AuditLog {
   id: number;
@@ -65,6 +66,8 @@ export default function AuditLogsPage() {
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [sortBy, setSortBy] = useState('createdAt');
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
 
   const load = useCallback(async (nextPage = page, nextPageSize = pageSize) => {
     setLoading(true);
@@ -75,6 +78,8 @@ export default function AuditLogsPage() {
           pageSize: nextPageSize,
           keyword: keyword.trim() || undefined,
           action: action || undefined,
+          sortBy,
+          sortDir,
         },
       });
       const result = parsePaged(data, mapAuditLog);
@@ -89,11 +94,17 @@ export default function AuditLogsPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, keyword, action]);
+  }, [page, pageSize, keyword, action, sortBy, sortDir]);
 
   useEffect(() => {
     load(page, pageSize);
-  }, [page, pageSize, action]);
+  }, [page, pageSize, action, sortBy, sortDir]);
+
+  const toggleSort = (column: string) => {
+    setSortDir((direction) => sortBy === column ? (direction === 'asc' ? 'desc' : 'asc') : 'asc');
+    setSortBy(column);
+    setPage(1);
+  };
 
   const search = () => {
     setPage(1);
@@ -157,11 +168,11 @@ export default function AuditLogsPage() {
         <table className="data-table min-w-[850px]" data-column-table="audit-logs">
           <thead>
             <tr>
-              <th>Thời gian</th>
-              <th>Người thực hiện</th>
-              <th>Thao tác</th>
-              <th>Đối tượng</th>
-              <th>ID đối tượng</th>
+              <SortHeader label="Thời gian" column="createdAt" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Người thực hiện" column="userName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Thao tác" column="action" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="Đối tượng" column="entityName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
+              <SortHeader label="ID đối tượng" column="entityId" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <th className="text-right">Chi tiết</th>
             </tr>
           </thead>
