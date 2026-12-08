@@ -286,24 +286,19 @@ export default function WarrantyCardsPage() {
       <div className="card overflow-x-auto">
         <TableColumnSettings
           tableId="warranty-cards"
-          columns={isCustomer ? [
-            { key: 'id', label: 'ID', width: 70 },
-            { key: 'product', label: 'Sản phẩm', width: 300 },
-            { key: 'endDate', label: 'Kết thúc', width: 180 },
-            { key: 'status', label: 'Trạng thái', width: 180 },
-            { key: 'actions', label: 'Thao tác', width: 150, hideable: false },
-          ] : [
-            { key: 'id', label: 'ID', width: 70 },
+          columns={[
+            { key: 'id', label: 'ID', width: 75 },
             { key: 'product', label: 'Sản phẩm', width: 250 },
             { key: 'customer', label: 'Khách hàng', width: 200 },
             { key: 'endDate', label: 'Kết thúc', width: 160 },
-            { key: 'status', label: 'Trạng thái', width: 160 },
-            { key: 'actions', label: 'Thao tác', width: 150, hideable: false },
+            { key: 'status', label: 'Trạng thái', width: 150 },
+            { key: 'actions', label: 'Thao tác', width: 170, hideable: false },
           ]}
         />
         <table className="data-table warranty-table" data-column-table="warranty-cards">
           <thead>
             <tr>
+              <th className="px-4 py-3 text-left text-xs font-semibold uppercase">ID</th>
               <SortHeader label="Sản phẩm" column="productName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Khách hàng" column="customerName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Kết thúc" column="endDate" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
@@ -314,6 +309,7 @@ export default function WarrantyCardsPage() {
           <tbody>
             {items.map((c) => (
               <tr key={c.id}>
+                <td className="font-mono text-xs">{c.id}</td>
                 <td>{c.productName || `SP #${c.productId}`}</td>
                 <td>{c.customerName || `KH #${c.customerId}`}</td>
                 <td>{c.endDate ? format(new Date(c.endDate), 'dd/MM/yyyy') : '-'}</td>
