@@ -99,11 +99,6 @@ export function TableColumnSettings({ tableId, columns }: Props) {
   const [draggedKey, setDraggedKey] = useState<string | null>(null);
 
   useEffect(() => {
-    setPreferences(loadPreferences(tableId, columns));
-    setColumnOrder(loadOrder(tableId, columns));
-  }, [tableId, columns]);
-
-  useEffect(() => {
     localStorage.setItem(
       `table-columns-${tableId}`,
       JSON.stringify(preferences)
@@ -118,7 +113,8 @@ export function TableColumnSettings({ tableId, columns }: Props) {
   }, [tableId, columnOrder]);
 
   const orderedColumns = useMemo(() => {
-    const byKey = new Map(columns.map((column) => [column.key, column]));
+    const byKey = new Map<string, TableColumn>();
+    columns.forEach((column) => byKey.set(column.key, column));
     return columnOrder
       .map((key) => byKey.get(key))
       .filter((column): column is TableColumn => Boolean(column));
