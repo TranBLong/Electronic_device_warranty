@@ -4,6 +4,7 @@ import { format } from 'date-fns';
 import { api, getErrorMessage } from '../api/client';
 import { Alert, Button, PageHeader } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
+import { TableColumnSettings } from '../components/TableColumnSettings';
 
 interface AuditLog {
   id: number;
@@ -145,7 +146,15 @@ export default function AuditLogsPage() {
       </div>
 
       <div className="card overflow-x-auto">
-        <table className="data-table min-w-[850px]">
+        <TableColumnSettings tableId="audit-logs" columns={[
+          { key: 'createdAt', label: 'Thời gian', width: 190 },
+          { key: 'user', label: 'Người thực hiện', width: 190 },
+          { key: 'action', label: 'Thao tác', width: 130 },
+          { key: 'entity', label: 'Đối tượng', width: 160 },
+          { key: 'entityId', label: 'ID đối tượng', width: 130 },
+          { key: 'details', label: 'Chi tiết', width: 100, hideable: false },
+        ]} />
+        <table className="data-table min-w-[850px]" data-column-table="audit-logs">
           <thead>
             <tr>
               <th>Thời gian</th>
