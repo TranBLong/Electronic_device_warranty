@@ -39,6 +39,7 @@ public sealed class ProductsController(AppDbContext dbContext) : ControllerBase
         q = sortKey switch
         {
             "brand" => desc ? q.OrderByDescending(p => p.Brand) : q.OrderBy(p => p.Brand),
+            "category" or "categoryname" => desc ? q.OrderByDescending(p => p.Category!.Name) : q.OrderBy(p => p.Category!.Name),
             "model" => desc ? q.OrderByDescending(p => p.Model) : q.OrderBy(p => p.Model),
             "serial" or "serialnumber" => desc ? q.OrderByDescending(p => p.SerialNumber) : q.OrderBy(p => p.SerialNumber),
             "warranty" or "warrantymonths" => desc ? q.OrderByDescending(p => p.WarrantyMonths) : q.OrderBy(p => p.WarrantyMonths),
