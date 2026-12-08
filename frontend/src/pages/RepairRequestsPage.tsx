@@ -2,7 +2,7 @@ import { ChangeEvent, DragEvent, FormEvent, useEffect, useState } from 'react';
 import { api, getErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/authStore';
 import type { RepairRequest, WarrantyCard, User, Product, ServiceCenter, TechnicianPerformance, RepairRequestStatus, RepairPartLine, Part, RepairRequestAttachment } from '../types';
-import { Download, ImagePlus, Plus, Pencil, Trash2, Eye } from 'lucide-react';
+import { Download, ImagePlus, Plus, Pencil, Trash2, Eye, Receipt } from 'lucide-react';
 import { format } from 'date-fns';
 import { Button, Alert, PageHeader, EmptyState, Select, TextArea, Input, Modal, DetailGrid, DetailItem } from '../components/ui';
 import { SortHeader } from '../components/SortHeader';
@@ -354,6 +354,25 @@ export default function RepairRequestsPage() {
       await load();
     } catch (err) {
       setError(getErrorMessage(err));
+    }
+  };
+
+  const onCreateInvoice = async (id: number) => {
+    setError('');
+    setSuccess('');
+    setSaving(true);
+
+    try {
+      await api.post('/api/invoices', {
+        repairRequestId: id,
+      });
+
+      setSuccess(`Đã tạo hóa đơn cho yêu cầu sửa chữa #${id}.`);
+      await load();
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -857,6 +876,22 @@ export default function RepairRequestsPage() {
                     {nextStatus(r) && <Button size="sm" variant="secondary" onClick={() => onStatus(r.id, nextStatus(r)!)}>{statusLabel[nextStatus(r)!]}</Button>}
                     <Button size="sm" variant="ghost" onClick={() => openParts(r.id)}>Linh kiện</Button>
                     {isCustomer && (r.status === 'Completed' || r.status === 'Returned') && !r.hasFeedback && <Button size="sm" variant="secondary" onClick={() => navigate(`/feedbacks?repair=${r.id}`)}>Đánh giá</Button>}
+
+                    {hasRole('Admin', 'Manager', 'Receptionist') &&
+                      (r.status === 'Completed' || r.status === 'Returned') &&
+                      !r.hasInvoice && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={saving}
+                          onClick={() => onCreateInvoice(r.id)}
+                        >
+                          <span className="inline-flex items-center gap-1">
+                            <Receipt size={14} />
+                            Tạo HĐ
+                          </span>
+                        </Button>
+                      )}
                     {hasRole('Admin','Manager') && r.status === 'Completed' && !r.hasFeedback && !r.hasInvoice && <Button size="sm" variant="ghost" onClick={() => reopen(r)}>Mở lại</Button>}
                     {canEdit && r.status !== 'Cancelled' && !r.hasInvoice && <Button size="sm" variant="ghost" onClick={() => setBilling({id:r.id, isChargeable:!!r.isChargeable, laborCost:r.laborCost || 0})}>Chi phí</Button>}
                     {canEdit && isOpen(r) && (

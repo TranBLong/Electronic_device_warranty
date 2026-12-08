@@ -1,9 +1,18 @@
 import { useEffect, useState } from 'react';
 import { format } from 'date-fns';
-import { Receipt, Plus, Search } from 'lucide-react';
+import { Receipt, Plus, Search, Eye } from 'lucide-react';
 import { api, getErrorMessage } from '../api/client';
 import { getRepairRequests } from '../api/lists';
-import { Alert, Button, Input, Modal, PageHeader, Select } from '../components/ui';
+import {
+  Alert,
+  Button,
+  Input,
+  Modal,
+  PageHeader,
+  Select,
+  DetailGrid,
+  DetailItem,
+} from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
 import { SortHeader } from '../components/SortHeader';
 import { TableColumnSettings } from '../components/TableColumnSettings';
@@ -79,6 +88,8 @@ export default function InvoicesPage() {
   const [method, setMethod] = useState<PaymentMethod>('Cash');
   const [note, setNote] = useState('');
   const [payments, setPayments] = useState<Payment[]>([]);
+  const [viewInvoice, setViewInvoice] = useState<Invoice | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
 
   const load = async (p = page, size = pageSize) => {
     try {
@@ -137,6 +148,20 @@ export default function InvoicesPage() {
       setPayments((Array.isArray(data) ? data : []).map(mapPayment));
     } catch (err) {
       setError(getErrorMessage(err));
+    }
+  };
+
+  const openDetail = async (invoice: Invoice) => {
+    setLoadingDetail(true);
+    setError('');
+
+    try {
+      const { data } = await api.get(`/api/invoices/${invoice.id}`);
+      setViewInvoice(mapInvoice(data));
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setLoadingDetail(false);
     }
   };
 
@@ -234,7 +259,7 @@ export default function InvoicesPage() {
             { key: 'total', label: 'Tổng tiền', width: 160 },
             { key: 'status', label: 'Trạng thái', width: 150 },
             { key: 'issuedAt', label: 'Ngày lập', width: 190 },
-            ...(canBill ? [{ key: 'actions', label: 'Thao tác', width: 160, hideable: false }] : []),
+            { key: 'actions', label: 'Thao tác', width: 160, hideable: false },
           ]}
         />
         <table className="w-full text-sm" data-column-table="invoices">
@@ -246,7 +271,7 @@ export default function InvoicesPage() {
               <SortHeader label="Tổng" column="totalAmount" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Trạng thái" column="status" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Ngày lập" column="issuedAt" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
-              {canBill && <th className="px-4 py-3" />}
+              <th className="px-4 py-3 text-right">Thao tác</th>
             </tr>
           </thead>
           <tbody>
@@ -266,13 +291,32 @@ export default function InvoicesPage() {
                 <td className="px-4 py-3">{money(inv.totalAmount)}</td>
                 <td className="px-4 py-3">{statusLabel[inv.status] || inv.status}</td>
                 <td className="px-4 py-3">{format(new Date(inv.issuedAt), 'dd/MM/yyyy HH:mm')}</td>
-                {canBill && (
-                  <td className="px-4 py-3 text-right">
-                    {inv.status !== 'Paid' && inv.status !== 'Cancelled' && (
-                      <Button size="sm" variant="secondary" onClick={() => openPay(inv)}>Ghi nhận trả</Button>
-                    )}
-                  </td>
-                )}
+                <td className="px-4 py-3 text-right">
+                  <div className="inline-flex items-center justify-end gap-1">
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm"
+                      title="Xem chi tiết hóa đơn"
+                      aria-label={`Xem chi tiết hóa đơn ${inv.invoiceNumber}`}
+                      disabled={loadingDetail}
+                      onClick={() => openDetail(inv)}
+                    >
+                      <Eye size={14} />
+                    </button>
+
+                    {canBill &&
+                      inv.status !== 'Paid' &&
+                      inv.status !== 'Cancelled' && (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => openPay(inv)}
+                        >
+                          Ghi nhận trả
+                        </Button>
+                      )}
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -344,6 +388,80 @@ export default function InvoicesPage() {
               </ul>
             )}
           </div>
+        )}
+      </Modal>
+
+      <Modal
+        open={viewInvoice !== null}
+        onClose={() => setViewInvoice(null)}
+        title={
+          viewInvoice
+            ? `Chi tiết hóa đơn ${viewInvoice.invoiceNumber}`
+            : 'Chi tiết hóa đơn'
+        }
+        footer={
+          <Button
+            variant="secondary"
+            onClick={() => setViewInvoice(null)}
+          >
+            Đóng
+          </Button>
+        }
+      >
+        {viewInvoice && (
+          <DetailGrid>
+            <DetailItem label="Số hóa đơn">
+              {viewInvoice.invoiceNumber}
+            </DetailItem>
+
+            <DetailItem label="Phiếu sửa chữa">
+              #{viewInvoice.repairRequestId}
+            </DetailItem>
+
+            <DetailItem label="Khách hàng">
+              {viewInvoice.customerName || '—'}
+            </DetailItem>
+
+            <DetailItem label="Ngày lập">
+              {format(new Date(viewInvoice.issuedAt), 'dd/MM/yyyy HH:mm')}
+            </DetailItem>
+
+            <DetailItem label="Tiền linh kiện">
+              {money(viewInvoice.partsTotal)}
+            </DetailItem>
+
+            <DetailItem label="Tiền công">
+              {money(viewInvoice.laborTotal)}
+            </DetailItem>
+
+            <DetailItem label="Tổng tiền">
+              <span className="font-semibold text-indigo-600">
+                {money(viewInvoice.totalAmount)}
+              </span>
+            </DetailItem>
+
+            <DetailItem label="Trạng thái">
+              {statusLabel[viewInvoice.status] || viewInvoice.status}
+            </DetailItem>
+
+            <DetailItem label="Đã thanh toán">
+              {money(viewInvoice.paidAmount ?? 0)}
+            </DetailItem>
+
+            <DetailItem label="Còn phải thanh toán">
+              {money(viewInvoice.remainingAmount ?? 0)}
+            </DetailItem>
+
+            <DetailItem label="Ngày thanh toán">
+              {viewInvoice.paidAt
+                ? format(new Date(viewInvoice.paidAt), 'dd/MM/yyyy HH:mm')
+                : 'Chưa thanh toán'}
+            </DetailItem>
+          </DetailGrid>
+        )}
+
+        {loadingDetail && (
+          <p className="text-sm text-slate-500">Đang tải chi tiết hóa đơn...</p>
         )}
       </Modal>
     </div>

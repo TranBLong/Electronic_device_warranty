@@ -137,21 +137,43 @@ public sealed class PaymentsController(
 
         var customerId = invoice.RepairRequest.WarrantyCard.CustomerId;
 
-        // Thông báo sau khi transaction đã commit.
+        // Thông báo thanh toán cho khách hàng sau khi transaction đã commit.
         try
         {
+            var isFullyPaid = invoice.Status == InvoiceStatus.Paid;
+
+            var paymentMethod = req.Method switch
+            {
+                PaymentMethod.Cash => "tiền mặt",
+                PaymentMethod.BankTransfer => "chuyển khoản",
+                _ => req.Method.ToString()
+            };
+
+            var title = isFullyPaid
+                ? "Thanh toán thành công!"
+                : "Thanh toán đã được ghi nhận";
+
+            var message = isFullyPaid
+                ? $"Bạn vừa thanh toán thành công hóa đơn " +
+                  $"{invoice.InvoiceNumber} với số tiền {req.Amount:N0} ₫ " +
+                  $"qua {paymentMethod}. Cảm ơn bạn đã sử dụng dịch vụ của chúng tôi!"
+                : $"Bạn vừa thanh toán {req.Amount:N0} ₫ cho hóa đơn " +
+                  $"{invoice.InvoiceNumber} qua {paymentMethod}. " +
+                  $"Số tiền còn lại cần thanh toán là " +
+                  $"{Math.Max(0m, invoice.TotalAmount - invoice.Payments.Sum(p => p.Amount) - req.Amount):N0} ₫.";
+
             await notifications.NotifyAsync(
                 customerId,
-                "Thanh toán đã ghi nhận",
-                $"Hóa đơn {invoice.InvoiceNumber}: đã nhận {req.Amount:N0} đ qua {req.Method}.",
+                title,
+                message,
                 NotificationType.Payment,
                 invoice.RepairRequestId,
                 ct);
         }
         catch (Exception)
         {
-            // Không làm thao tác thanh toán đã thành công
-            // bị trả về lỗi chỉ vì gửi thông báo thất bại.
+            // Không làm thao tác thanh toán thành công bị trả về lỗi
+            // chỉ vì gửi thông báo thất bại.
         }
 
         var staff = await db.Users.AsNoTracking()
