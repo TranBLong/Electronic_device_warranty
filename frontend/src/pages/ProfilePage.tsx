@@ -17,6 +17,11 @@ export default function ProfilePage() {
     dateOfBirth: user?.dateOfBirth ? user.dateOfBirth.slice(0, 10) : '',
     gender: (user?.gender || '') as Gender | '',
   });
+  const [pwd, setPwd] = useState({
+    currentPassword: '',
+    newPassword: '',
+    confirm: '',
+  });
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);

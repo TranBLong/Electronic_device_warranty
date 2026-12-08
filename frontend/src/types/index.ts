@@ -86,8 +86,6 @@ export interface RepairRequest {
   updatedAt: string;
   statusHistory: RepairStatusHistory[];
   productName?: string | null;
-  serviceCenterId?: number | null;
-  serviceCenterName?: string | null;
   isRepairOnly?: boolean;
   isChargeable?: boolean;
   laborCost?: number;

@@ -229,6 +229,7 @@ public sealed class WarrantyApiTests
         await using var testDatabase = await TestDatabase.CreateAsync();
         var customer = NewUser("customer@example.com", UserRole.Customer);
         var product = NewProduct();
+        var center = new ServiceCenter { Name = "Central Service", Address = "1 Main Street" };
         var card = new WarrantyCard
         {
             Product = product,
@@ -237,6 +238,7 @@ public sealed class WarrantyApiTests
             EndDate = DateTime.UtcNow.Date.AddMonths(11),
             Status = WarrantyStatus.Active
         };
+        testDatabase.Context.ServiceCenters.Add(center);
         testDatabase.Context.WarrantyCards.Add(card);
         await testDatabase.Context.SaveChangesAsync();
         var controller = WithUser(

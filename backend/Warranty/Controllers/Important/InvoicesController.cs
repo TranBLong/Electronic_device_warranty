@@ -45,7 +45,7 @@ public sealed class InvoicesController(AppDbContext db) : ControllerBase
                     .ToLower().Contains(term));
         }
 
-        q = ApplySorting(q, query);
+        q = q.OrderByDescending(i => i.IssuedAt);
 
         var total = await q.CountAsync(ct);
 

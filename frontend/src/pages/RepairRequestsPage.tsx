@@ -7,6 +7,7 @@ import { format } from 'date-fns';
 import { Button, Alert, PageHeader, EmptyState, Select, TextArea, Input, Modal, DetailGrid, DetailItem } from '../components/ui';
 import { SortHeader } from '../components/SortHeader';
 import { Pagination, parsePaged } from '../components/Pagination';
+import { TableColumnSettings } from '../components/TableColumnSettings';
 import { getCenters, getProducts, getCustomers } from '../api/lists';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 
@@ -23,8 +24,6 @@ function mapReq(d: any): RepairRequest {
     technicianName: d.technicianName ?? d.TechnicianName,
     description: d.description ?? d.Description,
     productName: d.productName ?? d.ProductName,
-    serviceCenterId: d.serviceCenterId ?? d.ServiceCenterId,
-    serviceCenterName: d.serviceCenterName ?? d.ServiceCenterName,
     isRepairOnly: d.isRepairOnly ?? d.IsRepairOnly ?? false,
     isChargeable: d.isChargeable ?? d.IsChargeable ?? false,
     laborCost: d.laborCost ?? d.LaborCost ?? 0,
@@ -63,7 +62,6 @@ export default function RepairRequestsPage() {
   const canAssign = hasRole('Admin', 'Manager', 'Receptionist');
   const canEdit = hasRole('Admin', 'Manager', 'Receptionist');
   const canStatus = hasRole('Technician', 'Admin', 'Manager');
-  const isCustomer = hasRole('Customer');
   const [items, setItems] = useState<RepairRequest[]>([]);
   const [cards, setCards] = useState<WarrantyCard[]>([]);
   const [technicians, setTechnicians] = useState<TechnicianPerformance[]>([]);
@@ -517,12 +515,6 @@ export default function RepairRequestsPage() {
     if (reason.trim().length < 5 || reason.length > 1000) { setError('Lý do cần từ 5 đến 1000 ký tự.'); return; }
     try { await api.post(`/api/repair-requests/${r.id}/reopen`, {reason: reason.trim()}); await load(); }
     catch(e) { setError(getErrorMessage(e)); }
-  };
-
-  const openCreate = () => {
-    setForm({ warrantyCardId: 0, serviceCenterId: 0, description: '' });
-    setShowForm(true);
-    void Promise.all([loadAllCards(), loadServiceCenters()]).catch((err) => setError(getErrorMessage(err)));
   };
 
   return (

@@ -9,6 +9,7 @@ import { Pagination, parsePaged } from '../components/Pagination';
 import UserAvatar from '../components/UserAvatar';
 import { getCenters } from '../api/lists';
 import { SortHeader } from '../components/SortHeader';
+import { TableColumnSettings } from '../components/TableColumnSettings';
 
 function mapUser(d: any): User {
   return {

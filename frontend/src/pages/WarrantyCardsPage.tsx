@@ -8,6 +8,7 @@ import { format } from 'date-fns';
 import { Button, Alert, PageHeader, EmptyState, Select, Input, Modal, DetailGrid, DetailItem } from '../components/ui';
 import { SortHeader } from '../components/SortHeader';
 import { Pagination, parsePaged } from '../components/Pagination';
+import { TableColumnSettings } from '../components/TableColumnSettings';
 
 function mapCard(d: any): WarrantyCard {
   return {
@@ -34,7 +35,6 @@ export default function WarrantyCardsPage() {
   const navigate = useNavigate();
   const isCustomer = hasRole('Customer');
   const canWrite = hasRole('Admin', 'Manager', 'Receptionist');
-  const isCustomer = hasRole('Customer');
   const [items, setItems] = useState<WarrantyCard[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [customers, setCustomers] = useState<User[]>([]);
