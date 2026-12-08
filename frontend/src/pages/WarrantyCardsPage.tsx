@@ -298,7 +298,7 @@ export default function WarrantyCardsPage() {
         <table className="data-table warranty-table" data-column-table="warranty-cards">
           <thead>
             <tr>
-              <th className="px-4 py-3 text-left text-xs font-semibold uppercase">ID</th>
+              <SortHeader label="ID" column="id" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Sản phẩm" column="productName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Khách hàng" column="customerName" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
               <SortHeader label="Kết thúc" column="endDate" sortKey={sortBy} sortDir={sortDir} onToggle={toggleSort} />
