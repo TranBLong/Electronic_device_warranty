@@ -18,7 +18,7 @@ type Props = {
   columns: TableColumn[];
 };
 
-const MIN_WIDTH = 60;
+const MIN_WIDTH = 10;
 const MAX_WIDTH = 700;
 
 function getDefaults(columns: TableColumn[]) {
@@ -179,10 +179,24 @@ export function TableColumnSettings({ tableId, columns }: Props) {
           overflow-wrap: anywhere;
         }
         table[data-column-table="${tableId}"] td:not([colspan]):nth-child(${position}) > * {
+          display: flex !important;
+          flex-direction: row;
+          flex-wrap: wrap !important;
+          align-items: center;
+          justify-content: flex-start !important;
+          gap: 6px;
+          width: 100%;
+          min-width: 0;
           margin-left: 0 !important;
           margin-right: 0 !important;
-          flex: 0 0 auto;
+          white-space: normal !important;
+        }
+        table[data-column-table="${tableId}"] td:not([colspan]):nth-child(${position}) > * > * {
+          flex: 0 1 auto;
+          min-width: 0;
           max-width: 100%;
+          white-space: normal !important;
+          overflow-wrap: anywhere;
         }
         table[data-column-table="${tableId}"] th:nth-child(${position}) {
           white-space: normal;
@@ -332,7 +346,7 @@ export function TableColumnSettings({ tableId, columns }: Props) {
             </div>
 
             <p className="text-xs text-slate-400 mt-3">
-              Thứ tự, độ rộng và trạng thái cột được lưu riêng cho từng bảng trên trình duyệt này.
+              Thứ tự, độ rộng (tối thiểu 10px) và trạng thái cột được lưu riêng cho từng bảng trên trình duyệt này.
             </p>
           </div>
         </details>
