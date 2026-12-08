@@ -80,6 +80,11 @@ export default function RepairRequestsPage() {
   const [form, setForm] = useState({ warrantyCardId: 0, catalogProductId: 0, productName: '', description: '', customerId: 0, serviceCenterId: 0 });
   const [assignId, setAssignId] = useState<number | null>(null);
   const [techId, setTechId] = useState(0);
+  const [technicianKeyword, setTechnicianKeyword] = useState('');
+  const [showAllTechnicians, setShowAllTechnicians] = useState(false);
+  const [technicianSort, setTechnicianSort] = useState<
+    'recommended' | 'rating-asc' | 'rating-desc' | 'workload'
+  >('recommended');
   const [editId, setEditId] = useState<number | null>(null);
   const [editDesc, setEditDesc] = useState('');
   const [editTechId, setEditTechId] = useState(0);
@@ -216,7 +221,14 @@ export default function RepairRequestsPage() {
     let active = true;
     setCandidatesLoading(true);
     api.get<TechnicianPerformance[]>(`/api/repair-requests/${assignId}/technician-candidates`)
-      .then(({data}) => { if (active) {setTechnicians(data); setTechId(data[0]?.id || 0);} })
+      .then(({data}) => {
+        if (active) {
+          setTechnicians(data);
+          setTechId(0);
+          setShowAllTechnicians(false);
+          setTechnicianSort('recommended');
+        }
+      })
       .catch(e => { if (active) setError(getErrorMessage(e)); })
       .finally(() => { if (active) setCandidatesLoading(false); });
     return () => { active = false; };
@@ -489,6 +501,38 @@ export default function RepairRequestsPage() {
 
   const isOpen = (r: RepairRequest) => r.status === 'Received' || r.status === 'InProgress';
   const partsRequest = items.find(r => r.id === partsFor);
+  const filteredTechnicians = technicians.filter((t) => {
+    const keyword = technicianKeyword.trim().toLocaleLowerCase();
+
+    if (!keyword) return true;
+
+    return (
+      (t.fullName || '').toLocaleLowerCase().includes(keyword) ||
+      (t.serviceCenterName || '').toLocaleLowerCase().includes(keyword)
+    );
+  });
+  const sortedTechnicians = [...filteredTechnicians].sort((a, b) => {
+    switch (technicianSort) {
+      case 'rating-asc':
+        if (a.averageRating == null) return 1;
+        if (b.averageRating == null) return -1;
+        return a.averageRating - b.averageRating;
+
+      case 'rating-desc':
+        if (a.averageRating == null) return 1;
+        if (b.averageRating == null) return -1;
+        return b.averageRating - a.averageRating;
+
+      case 'workload':
+        return (
+          a.openJobs - b.openJobs ||
+          a.completedJobs - b.completedJobs
+        );
+
+      default:
+        return b.score - a.score;
+    }
+  });
   const canEditParts = canStatus && !!partsRequest && isOpen(partsRequest);
   const nextStatus = (r: RepairRequest): RepairRequestStatus | null => {
     const manager = hasRole('Admin', 'Manager');
@@ -586,15 +630,109 @@ export default function RepairRequestsPage() {
       >
         {error && <div className="mb-3"><Alert type="error">{error}</Alert></div>}
         {candidatesLoading ? <p>Đang tính đề xuất…</p> : technicians.length === 0 ? <Alert type="warning">Chưa có kỹ thuật viên đang hoạt động tại cơ sở này. Admin cần bổ sung nhân viên.</Alert> : <div className="space-y-3">
-          <p className="text-xs text-slate-500">Chỉ đề xuất kỹ thuật viên cùng cơ sở. Điểm ưu tiên cân bằng đánh giá thực tế và khối lượng việc đang mở; không có đánh giá được ghi rõ.</p>
-          <div className="space-y-2 max-h-80 overflow-y-auto">
-            {technicians.map((t, i) => <label key={t.id} className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer ${techId === t.id ? 'border-indigo-500 bg-indigo-50' : 'border-slate-200'}`}>
-              <input type="radio" name="technician" checked={techId === t.id} onChange={() => setTechId(t.id)} className="mt-1" />
-              <div className="flex-1"><div className="font-semibold">{t.fullName} {i === 0 && <span className="badge-success ml-1">Đề xuất tốt nhất</span>}</div>
-                <p className="text-xs text-slate-600">{t.serviceCenterName || 'Chưa phân cơ sở'} · {t.averageRating == null ? 'Chưa được đánh giá' : `${t.averageRating.toFixed(1)}/5 ★ (${t.ratingCount} lượt)`}</p>
-                <p className="text-xs text-slate-600">{t.openJobs} việc mở · {t.completedJobs} hoàn tất · Điểm ưu tiên {t.score.toFixed(1)}/100</p>
-              </div>
-            </label>)}
+          <p className="text-xs text-slate-500">
+            Chỉ đề xuất kỹ thuật viên cùng cơ sở. Điểm ưu tiên cân bằng
+            đánh giá thực tế và khối lượng việc đang mở.
+          </p>
+
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="flex-1 min-w-0">
+              <Select
+                label="Sắp xếp kỹ thuật viên"
+                value={technicianSort}
+                onValueChange={(value) =>
+                  setTechnicianSort(value as typeof technicianSort)
+                }
+                options={[
+                  { value: 'recommended', label: 'Đề xuất cân bằng' },
+                  { value: 'rating-asc', label: 'Đánh giá thấp → cao' },
+                  { value: 'rating-desc', label: 'Đánh giá cao → thấp' },
+                  { value: 'workload', label: 'Ít việc trước' },
+                ]}
+              />
+            </div>
+
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setShowAllTechnicians(v => !v)}
+            >
+              {showAllTechnicians ? 'Thu gọn' : 'Hiển thị toàn bộ'}
+            </Button>
+          </div>
+
+          <p className="text-xs text-slate-500">
+            Đang hiển thị {sortedTechnicians.length} / {technicians.length} kỹ thuật viên.
+          </p>
+
+          <Input
+            label="Tìm kỹ thuật viên"
+            placeholder="Nhập tên hoặc cơ sở..."
+            value={technicianKeyword}
+            onChange={(e) => setTechnicianKeyword(e.target.value)}
+          />
+
+          <div
+            className={`space-y-2 overflow-y-auto ${
+              showAllTechnicians ? 'max-h-[65vh]' : 'max-h-80'
+            }`}
+          >
+            {sortedTechnicians.length === 0 ? (
+              <p className="text-sm text-slate-500 text-center py-4">
+                Không tìm thấy kỹ thuật viên phù hợp.
+              </p>
+            ) : (
+              sortedTechnicians.map((t) => {
+                const originalIndex = technicians.findIndex(
+                  (item) => item.id === t.id
+                );
+
+                return (
+                  <label
+                    key={t.id}
+                    className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer ${
+                      techId === t.id
+                        ? 'border-indigo-500 bg-indigo-50'
+                        : 'border-slate-200'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="technician"
+                      checked={techId === t.id}
+                      onChange={() => setTechId(t.id)}
+                      className="mt-1"
+                    />
+
+                    <div className="flex-1 min-w-0">
+                      <div className="font-semibold">
+                        {t.fullName}
+
+                        {originalIndex === 0 && (
+                          <span className="badge-success ml-1">
+                            Đề xuất tốt nhất
+                          </span>
+                        )}
+                      </div>
+
+                      <p className="text-xs text-slate-600">
+                        {t.serviceCenterName || 'Chưa phân cơ sở'}
+                        {' · '}
+                        {t.averageRating == null
+                          ? 'Chưa được đánh giá'
+                          : `${t.averageRating.toFixed(1)}/5 ★ (${t.ratingCount} lượt)`}
+                      </p>
+
+                      <p className="text-xs text-slate-600">
+                        {t.openJobs} việc mở · {t.completedJobs} hoàn tất
+                        {' · '}
+                        Điểm ưu tiên {t.score.toFixed(1)}/100
+                      </p>
+                    </div>
+                  </label>
+                );
+              })
+            )}
           </div>
         </div>}
       </Modal>
@@ -713,6 +851,7 @@ export default function RepairRequestsPage() {
                       <Button size="sm" variant="secondary" onClick={() => {
                         setAssignId(r.id);
                         setTechId(0);
+                        setTechnicianKeyword('');
                       }}>{r.technicianId ? 'Đổi KT' : 'Gán KT'}</Button>
                     )}
                     {nextStatus(r) && <Button size="sm" variant="secondary" onClick={() => onStatus(r.id, nextStatus(r)!)}>{statusLabel[nextStatus(r)!]}</Button>}

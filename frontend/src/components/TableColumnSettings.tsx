@@ -164,22 +164,38 @@ export function TableColumnSettings({ tableId, columns }: Props) {
   const actionCellRules = columns
     .map((column, index) => {
       if (!['action', 'actions'].includes(column.key.toLowerCase())) return '';
+
       const position = index + 1;
+
       return `
         table[data-column-table="${tableId}"] td:not([colspan]):nth-child(${position}) {
           display: flex !important;
           flex-wrap: wrap !important;
           align-items: center;
-          align-content: flex-start;
           justify-content: flex-start;
+          align-content: center;
           gap: 6px;
           white-space: normal !important;
           height: auto;
           min-height: 52px;
           overflow-wrap: anywhere;
         }
-        table[data-column-table="${tableId}"] td:not([colspan]):nth-child(${position}) > * {
+
+        /* Nút thao tác nằm trực tiếp trong td */
+        table[data-column-table="${tableId}"] td:not([colspan]):nth-child(${position}) > button,
+        table[data-column-table="${tableId}"] td:not([colspan]):nth-child(${position}) > a {
+          display: inline-flex !important;
+          flex: 0 0 auto !important;
+          width: auto !important;
+          max-width: 100%;
+          margin: 0 !important;
+          white-space: nowrap !important;
+        }
+
+        /* Nhóm nút thao tác nằm trong div hoặc phần tử bao ngoài */
+        table[data-column-table="${tableId}"] td:not([colspan]):nth-child(${position}) > *:not(button):not(a) {
           display: flex !important;
+          flex: 1 1 100%;
           flex-direction: row;
           flex-wrap: wrap !important;
           align-items: center;
@@ -187,23 +203,24 @@ export function TableColumnSettings({ tableId, columns }: Props) {
           gap: 6px;
           width: 100%;
           min-width: 0;
-          margin-left: 0 !important;
-          margin-right: 0 !important;
-          white-space: normal !important;
+          margin: 0 !important;
         }
+
+        /* Giữ kích thước nút, không cho nút bị ép méo */
         table[data-column-table="${tableId}"] td:not([colspan]):nth-child(${position}) > * > * {
-          flex: 0 1 auto;
+          flex: 0 0 auto !important;
+          width: auto !important;
           min-width: 0;
           max-width: 100%;
-          white-space: normal !important;
-          overflow-wrap: anywhere;
+          white-space: nowrap !important;
         }
+
         table[data-column-table="${tableId}"] th:nth-child(${position}) {
           white-space: normal;
         }
       `;
     })
-    .join('\\n');
+    .join('\n');
 
   const cssRules = columns.map((column, index) => {
     const position = index + 1;
