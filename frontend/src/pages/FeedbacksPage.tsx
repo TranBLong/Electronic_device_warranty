@@ -4,6 +4,7 @@ import { format } from 'date-fns';
 import { api, getErrorMessage } from '../api/client';
 import { Alert, Button, Select, PageHeader, TextArea } from '../components/ui';
 import { Pagination, parsePaged } from '../components/Pagination';
+import { TableColumnSettings } from '../components/TableColumnSettings';
 import { useAuthStore } from '../store/authStore';
 import { useSearchParams } from 'react-router-dom';
 import { getRepairRequests } from '../api/lists';
@@ -158,7 +159,15 @@ export default function FeedbacksPage() {
 
       {canReview && (
         <div className="card overflow-x-auto">
-          <table className="w-full text-sm">
+          <TableColumnSettings tableId="feedbacks" columns={[
+            { key: 'repairRequest', label: 'Phiếu', width: 100 },
+            { key: 'customer', label: 'Khách', width: 180 },
+            { key: 'technician', label: 'Kỹ thuật viên', width: 180 },
+            { key: 'rating', label: 'Sao', width: 80 },
+            { key: 'comment', label: 'Nhận xét', width: 300 },
+            { key: 'createdAt', label: 'Ngày', width: 170 },
+          ]} />
+          <table className="w-full text-sm" data-column-table="feedbacks">
             <thead>
               <tr className="text-left text-slate-500 border-b">
                 <th className="px-4 py-3">Phiếu</th>
