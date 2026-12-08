@@ -234,7 +234,7 @@ export default function InvoicesPage() {
             { key: 'total', label: 'Tổng tiền', width: 160 },
             { key: 'status', label: 'Trạng thái', width: 150 },
             { key: 'issuedAt', label: 'Ngày lập', width: 190 },
-            ...(!isCustomer ? [{ key: 'actions', label: 'Thao tác', width: 160, hideable: false }] : []),
+            ...(canBill ? [{ key: 'actions', label: 'Thao tác', width: 160, hideable: false }] : []),
           ]}
         />
         <table className="w-full text-sm" data-column-table="invoices">
@@ -252,7 +252,7 @@ export default function InvoicesPage() {
           <tbody>
             {items.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-4 py-10 text-center text-slate-400">
+                <td colSpan={canBill ? 7 : 6} className="px-4 py-10 text-center text-slate-400">
                   <Receipt className="mx-auto mb-2" size={20} />
                   Chưa có hóa đơn
                 </td>
